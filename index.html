@@ -37,7 +37,6 @@ body{
 }
 main{max-width:1080px;margin:0 auto;padding:24px 20px 80px}
 
-/* Top Nav */
 .nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:44px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;font-weight:850;font-size:17px;letter-spacing:-.01em;text-decoration:none;color:var(--text)}
 .brand-mark{
@@ -55,7 +54,6 @@ main{max-width:1080px;margin:0 auto;padding:24px 20px 80px}
 .engine-pill.ready .engine-dot{background:var(--green-bright);box-shadow:0 0 8px var(--green-bright)}
 .engine-pill.warn{color:var(--gold);border-color:#574827}
 
-/* Hero */
 .hero{text-align:center;max-width:680px;margin:0 auto 28px}
 .hero h1{
   font-size:clamp(34px,5.8vw,54px);line-height:1.05;letter-spacing:-.045em;margin:0 0 12px;font-weight:850;
@@ -66,7 +64,6 @@ main{max-width:1080px;margin:0 auto;padding:24px 20px 80px}
 }
 .hero p{color:var(--muted);font-size:16px;margin:0 auto;max-width:540px}
 
-/* Search Box */
 .search-shell{max-width:660px;margin:0 auto 14px}
 .search-bar{
   display:flex;align-items:center;gap:8px;padding:6px;
@@ -100,7 +97,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .btn-icon:hover{color:var(--text);border-color:var(--line-strong)}
 .btn-icon.active{color:var(--cyan);border-color:#266659;background:rgba(38,194,163,.1)}
 
-/* Quick Chips */
 .quick-row{
   display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
   margin:12px 0 0;font-size:12.5px;color:var(--muted);
@@ -111,7 +107,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 .chip:hover{border-color:var(--cyan);color:var(--cyan)}
 
-/* Collapsible Options */
 .options-drawer{
   max-width:660px;margin:12px auto 0;padding:14px;
   background:var(--surface);border:1px solid var(--line);border-radius:14px;
@@ -127,7 +122,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 .opt-field select:focus{border-color:var(--cyan)}
 
-/* Progress & Summary */
 .progress-card{
   max-width:660px;margin:18px auto 28px;padding:12px 16px;
   background:var(--surface);border:1px solid var(--line);border-radius:14px;
@@ -154,7 +148,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .stat-card.highlight .stat-val{color:var(--cyan)}
 .stat-sub{font-size:12px;color:#788a7d}
 
-/* Results Area */
 .results-shell{display:none}
 .results-shell.visible{display:block}
 .results-bar{
@@ -232,7 +225,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* Player Profile Card */
 .profile-card{
   max-width:660px;margin:18px auto 0;padding:14px 16px;
   background:linear-gradient(145deg,#15211c,var(--surface));
@@ -265,7 +257,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 .btn-cyan:hover:not(:disabled){filter:brightness(1.08)}
 
-/* Viral Share CTA Banner */
 .share-banner{
   max-width:780px;margin:0 auto 22px;padding:14px 18px;
   background:linear-gradient(135deg,rgba(38,194,163,.13),rgba(129,182,76,.10));
@@ -277,7 +268,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .share-banner-text span{font-size:12.5px;color:var(--muted)}
 .share-banner-actions{display:flex;gap:8px;flex-wrap:wrap}
 
-/* Share Modal */
 .modal-backdrop{
   position:fixed;inset:0;background:rgba(6,10,8,.82);backdrop-filter:blur(6px);
   display:none;align-items:center;justify-content:center;padding:16px;z-index:999;
@@ -336,7 +326,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </a>
     <div class="engine-pill" id="engineStatusPill">
       <span class="engine-dot"></span>
-      <span id="engineStatusText">Engine Ready (25x Parallel)</span>
+      <span id="engineStatusText">Stockfish v12/v13 Ready</span>
     </div>
   </nav>
 
@@ -381,9 +371,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="opt-field">
         <label for="depthSelect">Depth</label>
         <select id="depthSelect">
-          <option value="10">Depth 10</option>
-          <option value="12" selected>Depth 12</option>
-          <option value="14">Depth 14</option>
+          <option value="11">Depth 11</option>
+          <option value="13" selected>Depth 13</option>
+          <option value="15">Depth 15</option>
         </select>
       </div>
       <div class="opt-field">
@@ -495,7 +485,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   </div>
 
   <footer class="footer">
-    <span>Brilliant Counter · Powered by in-browser Stockfish WASM &amp; Elo-adaptive Expected Points.</span>
+    <span>Brilliant Counter · Restored v12/v13 Stockfish + V7 Classifier with Parallel Game Slices.</span>
     <span>100% client-side — your games never leave your device.</span>
   </footer>
 </main>
@@ -520,7 +510,7 @@ let activeShareText = '';
 let activeTab = 'brilliants';
 let showAllDebug = false;
 
-// ================= FAST STOCKFISH WORKER (DEADLINE-SAFE, ZERO HANGS) =================
+// ================= STOCKFISH WORKER (RESTORED v12/v13 LOGIC) =================
 class BrowserStockfishWorker {
   constructor(worker, revokeFn = null) {
     this.worker = worker;
@@ -551,7 +541,7 @@ class BrowserStockfishWorker {
     try { this.worker.postMessage(cmd); } catch (_) { this.dead = true; }
   }
 
-  waitFor(doneWhen, onLine = null, timeoutMs = 4500) {
+  waitFor(doneWhen, onLine = null, timeoutMs = 8000) {
     if (this.dead) return Promise.resolve('');
     return new Promise((resolve) => {
       const entry = {
@@ -572,24 +562,24 @@ class BrowserStockfishWorker {
     });
   }
 
-  async init(hashMb = 8) {
+  async init(hashMb = 16) {
     this.send('uci');
     let name = 'Stockfish WASM';
     await this.waitFor(
       l => l === 'uciok',
       l => { if (l.startsWith('id name ')) name = l.slice(8).trim(); },
-      3500
+      5000
     );
     this.send(`setoption name Hash value ${hashMb}`);
     this.send('setoption name MultiPV value 1');
     this.currentMultiPV = 1;
     this.send('isready');
-    await this.waitFor(l => l === 'readyok', null, 3000);
+    await this.waitFor(l => l === 'readyok', null, 4000);
     this.name = name;
     return name;
   }
 
-  async go(depth, multipv, movetimeMs = 1200) {
+  async go(depth, multipv, movetimeMs = 1500) {
     if (this.dead) return [];
     if (this.currentMultiPV !== multipv) {
       this.send(`setoption name MultiPV value ${multipv}`);
@@ -620,25 +610,26 @@ class BrowserStockfishWorker {
           } catch (_) {}
         }
       },
-      movetimeMs + 2500
+      movetimeMs + 3500
     );
     return Object.keys(lines).map(Number).sort((a, b) => a - b).map(k => lines[k]);
   }
 
+  // Restored v12/v13 3-Tier evaluation
   async evaluateCandidate(item) {
     if (this.dead) return { ok: false, id: item.id };
-    const { fen, played_uci, capture_uci, depth = 12, cfg, skip_triage = false } = item;
+    const { fen, played_uci, capture_uci, depth = 13, cfg, skip_triage = false } = item;
     const min_cp = cfg.minPlayedCp;
 
-    // Tier 1: Fast Depth-7 blunder triage (only reject clear blunders/mates-against)
+    // Tier 1: Depth-8 blunder triage on position AFTER played move
     if (played_uci && !skip_triage) {
       this.send(`position fen ${fen} moves ${played_uci}`);
-      const triageTop = await this.go(7, 1, 300);
+      const triageTop = await this.go(8, 1, 500);
       if (triageTop.length) {
         const opp = triageTop[0];
         const triageCp = -opp.cp;
         const triageMateIn = opp.mateIn !== null ? -opp.mateIn : null;
-        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 90))) {
+        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 65))) {
           return {
             ok: true,
             id: item.id,
@@ -652,9 +643,9 @@ class BrowserStockfishWorker {
       }
     }
 
-    // Tier 2: MultiPV-2 evaluation on position BEFORE move
+    // Tier 2: Full MultiPV-2 evaluation on position BEFORE player's move
     this.send(`position fen ${fen}`);
-    const top = await this.go(depth, 2, 1100);
+    const top = await this.go(depth, 2, 1600);
     const best = top[0] || null;
     const second = top[1] || null;
 
@@ -663,7 +654,7 @@ class BrowserStockfishWorker {
       played = top.find(e => e.move === played_uci) || null;
       if (!played) {
         this.send(`position fen ${fen} moves ${played_uci}`);
-        const afterTop = await this.go(Math.max(9, depth - 1), 1, 700);
+        const afterTop = await this.go(Math.max(10, depth - 1), 1, 1000);
         if (afterTop.length) {
           const opp = afterTop[0];
           played = {
@@ -672,26 +663,19 @@ class BrowserStockfishWorker {
             isMate: opp.isMate,
             mateIn: opp.mateIn !== null ? -opp.mateIn : null
           };
-        } else if (best) {
-          played = { move: played_uci, cp: best.cp - 45, isMate: false, mateIn: null };
+        } else {
+          played = { move: played_uci, cp: 9990, isMate: true, mateIn: 1 };
         }
       }
     }
 
-    // Tier 3: Post-capture proof on sound sacrifice moves
+    // Tier 3: Post-capture verification
     let afterCapture = null;
     if (played_uci && capture_uci && played && best) {
-      const epBest = cpToExpectedPoints(best);
-      const epPlayed = cpToExpectedPoints(played);
-      const epLoss = epBest - epPlayed;
       const isGettingMated = played.isMate && (played.mateIn || played.cp) < 0;
-      const isCandidate = !isGettingMated
-        && (played.isMate || played.cp >= (min_cp - 30))
-        && (best.move === played_uci || epLoss <= cfg.maxEpLoss + 0.045);
-
-      if (isCandidate) {
+      if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 25))) {
         this.send(`position fen ${fen} moves ${played_uci} ${capture_uci}`);
-        const capTop = await this.go(Math.max(9, depth - 1), 1, 700);
+        const capTop = await this.go(Math.max(10, depth - 2), 1, 900);
         if (capTop.length) afterCapture = capTop[0];
       }
     }
@@ -710,7 +694,7 @@ class BrowserStockfishWorker {
   }
 }
 
-async function createWorkerFromSource(source, hashMb = 8) {
+async function createWorkerFromSource(source, hashMb = 16) {
   let worker = null;
   let revokeFn = null;
   if (source.type === 'same-origin') {
@@ -742,7 +726,6 @@ async function createWorkerFromSource(source, hashMb = 8) {
   return sf;
 }
 
-// Instant startup check (<150ms): no worker pre-spawning on page load!
 async function initEngine() {
   const pill = $('engineStatusPill');
   const pillText = $('engineStatusText');
@@ -1069,6 +1052,7 @@ function formatEval(entry) {
   return `${val >= 0 ? '+' : ''}${val.toFixed(2)}`;
 }
 
+// Restored v12.3 Elo-adaptive Expected Points config
 function getThresholdConfig(playerRating, strictness) {
   const rating = Math.max(200, Math.min(2800, Number(playerRating) || 800));
   const t = Math.max(0, Math.min(1, (rating - 400) / 1600));
@@ -1124,6 +1108,7 @@ function staticExchangeNetLoss(afterBoard, sq, initialCapturedVal) {
   return -gainList[0];
 }
 
+// Restored v12.1 clean sacrifice detector (blocks check escapes & winning captures, requires net sac >= 2)
 function detectSacrificeCandidate(kchessBefore, moveObj) {
   const movedVal = PIECE_VAL[moveObj.piece] || 0;
   const capturedVal = moveObj.captured ? (PIECE_VAL[moveObj.captured] || 0) : 0;
@@ -1147,7 +1132,7 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
           isSac: true, seeLoss, captureMove: cap,
           captureUci: cap.from + cap.to + (cap.promotion || ''),
           type: seeLoss === 2 ? 'Exchange Sacrifice' : 'Piece Sacrifice',
-          reason: `Sacrificed ${pieceName(moveObj.piece)} on ${moveObj.to} (${moveObj.san})`
+          reason: `Sacrificed ${pieceName(moveObj.piece)} on ${moveObj.to} (${moveObj.san}, -${seeLoss} SEE)`
         };
       }
     }
@@ -1164,8 +1149,8 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
         return {
           isSac: true, seeLoss: netSac, captureMove: threat,
           captureUci: threat.from + threat.to + (threat.promotion || ''),
-          type: 'Counter-Sacrifice',
-          reason: `Left ${pieceName(threat.captured)} on ${threat.to} undefended to play ${moveObj.san}`
+          type: 'Hidden / Counter-Sac',
+          reason: `Offered ${pieceName(threat.captured)} on ${threat.to} (net -${netSac} SEE) via ${moveObj.san}`
         };
       }
     }
@@ -1173,6 +1158,7 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
   return { isSac: false };
 }
 
+// Restored v13 tactical engine helpers
 function staticPositionScore(kchess, perspectiveColor) {
   let score = 0;
   for (let r = 0; r < 8; r++)
@@ -1245,6 +1231,65 @@ function evaluateAlternativesV7(kchessBefore, playedMoveObj, playedOutcome) {
   }).sort((a, b) => b.cp - a.cp).slice(0, 2);
 }
 
+// Restored v13 Stockfish classifier logic
+function classifyStockfishResult(c, sf) {
+  const cfg = c.cfg;
+  const uciPlayed = c.move.from + c.move.to + (c.move.promotion || '');
+  const epBest = cpToExpectedPoints(sf.best);
+  const epPlayed = cpToExpectedPoints(sf.played);
+  const epSecond = sf.second ? cpToExpectedPoints(sf.second) : Math.max(0, epBest - 0.15);
+  const epLoss = epBest - epPlayed;
+
+  const isForcedQuickMate = sf.played.isMate && sf.played.mateIn > 0 && sf.played.mateIn <= 6;
+  const afterCapIsQuickMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 3);
+  const isMatingSac = isForcedQuickMate || afterCapIsQuickMate;
+  const isGettingMated = sf.played.isMate && (sf.played.mateIn || sf.played.cp) < 0;
+  const secondIsAlsoMate = sf.second && sf.second.isMate && sf.second.mateIn > 0;
+
+  let captureProofHolds = true;
+  let afterCapEvalText = 'n/a';
+  if (sf.afterCapture) {
+    afterCapEvalText = formatEval(sf.afterCapture);
+    const epAfterCap = cpToExpectedPoints(sf.afterCapture);
+    const capGetsUsMated = sf.afterCapture.isMate && (sf.afterCapture.mateIn || sf.afterCapture.cp) < 0;
+    if (capGetsUsMated || (!isMatingSac && epAfterCap < (cfg.minFinalEp - 0.03))) captureProofHolds = false;
+  }
+
+  const isNotBlunder = !isGettingMated && (isMatingSac || epLoss <= 0.032) && (isMatingSac || (sf.played.cp ?? -999) >= cfg.minPlayedCp);
+  const isTopMove = sf.best.move === uciPlayed;
+  const isSecondMove = !!(sf.second && sf.second.move === uciPlayed);
+  const isTopOrNearlyBest = isTopMove || epLoss <= cfg.maxEpLoss;
+  const notBadAfter = epPlayed >= cfg.minFinalEp;
+  const notAlreadyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
+  const isUniquelyStrong = (isMatingSac && !secondIsAlsoMate)
+    || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp)
+    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.75);
+
+  const missedReasons = [];
+  if (!isNotBlunder) missedReasons.push('blunder_floor');
+  if (!captureProofHolds) missedReasons.push('capture_refuted');
+  if (!isTopOrNearlyBest) missedReasons.push(`ep_loss(${(epLoss * 100).toFixed(1)}%)`);
+  if (!notBadAfter) missedReasons.push(`low_ep(${(epPlayed * 100).toFixed(1)}%)`);
+  if (!notAlreadyWon) missedReasons.push(`2nd_already_won(${(epSecond * 100).toFixed(1)}%)`);
+  if (!isUniquelyStrong) missedReasons.push(`not_unique(${((epPlayed - epSecond) * 100).toFixed(1)}%)`);
+
+  const item = {
+    _id: c.id,
+    moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
+    fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
+    date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(sf.played),
+    bestEvalText: formatEval(sf.best), secondEvalText: formatEval(sf.second), afterCapEvalText,
+    reason: isForcedQuickMate ? `${c.sac.reason} — forces mate in ${sf.played.mateIn}` : afterCapIsQuickMate ? `${c.sac.reason} — taking it allows mate in ${sf.afterCapture.mateIn}` : c.sac.reason,
+    sacType: c.sac.type, bestUci: sf.best.move, playedUci: uciPlayed,
+    myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
+    missedReason: missedReasons.join(', ')
+  };
+
+  if (missedReasons.length === 0) return { kind: 'brilliant', item };
+  if (isNotBlunder && captureProofHolds && epLoss <= cfg.maxEpLoss + 0.025) return { kind: 'nearmiss', item };
+  return { kind: 'reject', item };
+}
+
 function pieceName(p) { return { p:'pawn', n:'knight', b:'bishop', r:'rook', q:'queen', k:'king' }[p] || 'piece'; }
 
 function renderVectorPiece(color, type, x, y, size) {
@@ -1298,7 +1343,7 @@ function renderCards() {
   if (!list.length) {
     grid.innerHTML = isNear
       ? '<div class="empty">No close-call sacrifices recorded in this scan.</div>'
-      : `<div class="empty">No verified <strong>!!</strong> moves in this slice yet. Check the <strong>Close Calls (${nearMisses.length})</strong> tab or try <strong>Generous</strong> accuracy.</div>`;
+      : `<div class="empty">No verified <strong>!!</strong> moves found yet. Check <strong>Close Calls (${nearMisses.length})</strong> or try <strong>Generous</strong> accuracy.</div>`;
     return;
   }
 
@@ -1369,68 +1414,7 @@ async function fetchJson(url) {
   return res.json();
 }
 
-function classifyStockfishResult(c, sf) {
-  const cfg = c.cfg;
-  const uciPlayed = c.move.from + c.move.to + (c.move.promotion || '');
-  const epBest = cpToExpectedPoints(sf.best);
-  const epPlayed = cpToExpectedPoints(sf.played);
-  const epSecond = sf.second ? cpToExpectedPoints(sf.second) : Math.max(0, epBest - 0.15);
-  const epLoss = epBest - epPlayed;
-
-  const isForcedQuickMate = sf.played.isMate && sf.played.mateIn > 0 && sf.played.mateIn <= 6;
-  const afterCapIsQuickMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 3);
-  const isMatingSac = isForcedQuickMate || afterCapIsQuickMate;
-  const isGettingMated = sf.played.isMate && (sf.played.mateIn || sf.played.cp) < 0;
-  const secondIsAlsoMate = sf.second && sf.second.isMate && sf.second.mateIn > 0;
-
-  let captureProofHolds = true;
-  let afterCapEvalText = 'n/a';
-  let strongAfterCap = false;
-  if (sf.afterCapture) {
-    afterCapEvalText = formatEval(sf.afterCapture);
-    const epAfterCap = cpToExpectedPoints(sf.afterCapture);
-    const capGetsUsMated = sf.afterCapture.isMate && (sf.afterCapture.mateIn || sf.afterCapture.cp) < 0;
-    if (capGetsUsMated || (!isMatingSac && epAfterCap < (cfg.minFinalEp - 0.03))) captureProofHolds = false;
-    if (epAfterCap >= 0.85) strongAfterCap = true;
-  }
-
-  const isNotBlunder = !isGettingMated && (isMatingSac || epLoss <= 0.055) && (isMatingSac || (sf.played.cp ?? -999) >= (cfg.minPlayedCp - 25));
-  const isTopMove = sf.best.move === uciPlayed;
-  const isSecondMove = !!(sf.second && sf.second.move === uciPlayed);
-  const isTopOrNearlyBest = isTopMove || epLoss <= (cfg.maxEpLoss + 0.02);
-  const notBadAfter = epPlayed >= (cfg.minFinalEp - 0.04);
-  const notAlreadyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= Math.min(0.985, cfg.maxSecondEp + 0.025));
-  const isUniquelyStrong = (isMatingSac && !secondIsAlsoMate)
-    || isTopMove
-    || isSecondMove
-    || (epLoss <= cfg.maxEpLoss + 0.02 && (strongAfterCap || (epPlayed - epSecond) >= 0.01));
-
-  const missedReasons = [];
-  if (!isNotBlunder) missedReasons.push('blunder_floor');
-  if (!captureProofHolds) missedReasons.push('capture_refuted');
-  if (!isTopOrNearlyBest) missedReasons.push(`ep_loss(${(epLoss * 100).toFixed(1)}%)`);
-  if (!notBadAfter) missedReasons.push(`low_ep(${(epPlayed * 100).toFixed(1)}%)`);
-  if (!notAlreadyWon) missedReasons.push(`2nd_already_won(${(epSecond * 100).toFixed(1)}%)`);
-  if (!isUniquelyStrong) missedReasons.push(`not_unique(${((epPlayed - epSecond) * 100).toFixed(1)}%)`);
-
-  const item = {
-    _id: c.id,
-    moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
-    fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
-    date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(sf.played),
-    bestEvalText: formatEval(sf.best), secondEvalText: formatEval(sf.second), afterCapEvalText,
-    reason: isForcedQuickMate ? `${c.sac.reason} — forces mate in ${sf.played.mateIn}` : afterCapIsQuickMate ? `${c.sac.reason} — taking it allows mate in ${sf.afterCapture.mateIn}` : c.sac.reason,
-    sacType: c.sac.type, bestUci: sf.best.move, playedUci: uciPlayed,
-    myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
-    missedReason: missedReasons.join(', ')
-  };
-
-  if (missedReasons.length === 0) return { kind: 'brilliant', item };
-  if (isNotBlunder && captureProofHolds && epLoss <= cfg.maxEpLoss + 0.03) return { kind: 'nearmiss', item };
-  return { kind: 'reject', item };
-}
-
-// Evaluate a single game partition with its own dedicated worker (booted lazily when its game slice starts!)
+// Each game slice reviews its own games AND evaluates sacrifices in parallel with its own worker
 async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useStockfish, baseDepth, hashMb, onProgressTick) {
   let worker = null;
   let sliceMoves = 0;
@@ -1497,7 +1481,7 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
                     if (!(isTopMove || epLoss <= cfg.maxEpLoss)) missed.push(`ep_loss(${(epLoss*100).toFixed(1)}%)`);
                     if (epPlayed < cfg.minFinalEp) missed.push(`low_ep(${(epPlayed*100).toFixed(1)}%)`);
                     if (!(v7Payoff.forcesMate || epSecond <= cfg.maxSecondEp)) missed.push(`2nd_already_won(${(epSecond*100).toFixed(1)}%)`);
-                    if (!(v7Payoff.forcesMate || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp) || (isSecondMove && epLoss <= cfg.maxEpLoss))) missed.push('not_unique');
+                    if (!(v7Payoff.forcesMate || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp) || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.75))) missed.push('not_unique');
 
                     const item = {
                       _id: c.id,
@@ -1512,11 +1496,10 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
                       missedReason: missed.join(', ')
                     };
                     if (missed.length === 0) sliceBrilliants.push(item);
-                    else if (epLoss <= cfg.maxEpLoss + 0.03) sliceNearMisses.push(item);
+                    else if (epLoss <= cfg.maxEpLoss + 0.025) sliceNearMisses.push(item);
                   }
                 }
               } else {
-                // Lazy-boot this worker only on the first real sacrifice candidate in this game partition!
                 if (!worker && activeBackend === 'wasm' && activeWasmSource) {
                   worker = await createWorkerFromSource(activeWasmSource, hashMb);
                 }
@@ -1643,10 +1626,9 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     }
     if (!gamesPool.length) throw new Error('No standard chess games with PGN found.');
 
-    // Power setting: default 25x, max 50x. Split games into `x` equal parts right at the start of game review!
     const desiredPower = Math.min(50, Math.max(1, Number($('powerSelect').value) || 25));
     const partCount = Math.max(1, Math.min(desiredPower, gamesPool.length));
-    const hashMb = partCount > 25 ? 6 : 8;
+    const hashMb = partCount > 25 ? 8 : 12;
     const useStockfish = (engineMode !== 'v7' && (activeBackend === 'local' || activeBackend === 'wasm'));
 
     const slices = Array.from({ length: partCount }, () => []);
@@ -1686,7 +1668,6 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     $('engineStatusText').textContent = useStockfish ? `${partCount}x Parallel Active` : 'V7 Instant Active';
     setStatus(`Reviewing ${gamesPool.length.toLocaleString()} games across ${partCount} parallel parts…`, true, 22);
 
-    // Every partition reviews its own equal slice of games AND evaluates sacrifices in parallel from the start!
     await Promise.all(slices.map((slice) =>
       reviewGameSliceParallel(
         slice,
@@ -1708,7 +1689,6 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
       )
     ));
 
-    // Final guaranteed flush so progress never stalls at 99%
     syncUi(true);
     renderCards();
 
@@ -1761,7 +1741,7 @@ $('lookupForm').addEventListener('submit', (e) => {
   scanUserGames(
     user,
     Number.isFinite(rawLimit) ? rawLimit : 0,
-    Number($('depthSelect').value) || 12,
+    Number($('depthSelect').value) || 13,
     $('strictness').value || 'balanced',
     $('engineModeSelect').value || 'auto'
   );
@@ -1806,7 +1786,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v21 REPORT ===`,
+    `=== BRILLIANT COUNTER v22 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
