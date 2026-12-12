@@ -113,9 +113,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 
 /* Collapsible Options */
 .options-drawer{
-  max-width:660px;margin:12px auto 0;padding:14px;
+  max-width:740px;margin:12px auto 0;padding:14px;
   background:var(--surface);border:1px solid var(--line);border-radius:14px;
-  display:none;grid-template-columns:repeat(4,1fr);gap:10px;
+  display:none;grid-template-columns:repeat(5,1fr);gap:10px;
 }
 .options-drawer.open{display:grid}
 .opt-field{display:flex;flex-direction:column;gap:5px}
@@ -395,6 +395,19 @@ button:disabled{opacity:.45;cursor:not-allowed}
           <option value="strict">Strict</option>
         </select>
       </div>
+      <div class="opt-field">
+        <label for="parallelSelect">Parallel (x)</label>
+        <select id="parallelSelect" title="Number of parallel Stockfish workers">
+          <option value="auto" selected>Auto (Games ÷ 10)</option>
+          <option value="1">1x</option>
+          <option value="3">3x</option>
+          <option value="5">5x</option>
+          <option value="10">10x</option>
+          <option value="20">20x</option>
+          <option value="35">35x</option>
+          <option value="50">50x (Max)</option>
+        </select>
+      </div>
     </div>
   </section>
 
@@ -497,7 +510,8 @@ const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
 let activeBackend = 'v7'; // 'local' | 'wasm' | 'v7'
 let backendLabel = 'V7 Instant';
-let browserPool = null;
+let activeWasmSource = null;
+let browserPool = [];
 let abortScan = false;
 let foundBrilliants = [];
 let nearMisses = [];
@@ -754,31 +768,23 @@ async function initEngine() {
     }
   ];
 
-  // Dynamic Parallelism: squeeze max safe concurrency from device CPU cores & RAM (up to 12 workers)
-  const cores = navigator.hardwareConcurrency || 4;
-  const memGB = navigator.deviceMemory || 4;
-  const maxByRam = Math.max(2, Math.floor(memGB * 2));
-  const targetWorkers = Math.min(12, Math.max(2, Math.min(cores, maxByRam)));
-  const perWorkerHash = targetWorkers >= 8 ? 8 : targetWorkers >= 5 ? 12 : 16;
-
+  // Boot 2 warm workers immediately on page load; scale up dynamically up to 50x per scan!
   for (const src of sources) {
     if (src.type === 'same-origin' && location.protocol === 'file:') continue;
     try {
-      pillText.textContent = `Booting ${targetWorkers}x ${src.label}…`;
-      const first = await trySpawnSingleWorker(src, perWorkerHash);
+      pillText.textContent = `Loading ${src.label}…`;
+      const first = await trySpawnSingleWorker(src, 16);
       const workers = [first];
-      // Spawn remaining workers in parallel; any worker that hits browser memory cap fails gracefully
-      const extras = await Promise.allSettled(
-        Array.from({ length: targetWorkers - 1 }, () => trySpawnSingleWorker(src, perWorkerHash))
-      );
-      for (const r of extras) {
-        if (r.status === 'fulfilled') workers.push(r.value);
-      }
+      try {
+        const second = await trySpawnSingleWorker(src, 16);
+        workers.push(second);
+      } catch (_) {}
+      activeWasmSource = src;
       browserPool = workers;
       activeBackend = 'wasm';
-      backendLabel = `${first.name || src.label} (${workers.length}x Dynamic)`;
+      backendLabel = `${first.name || src.label} (Dynamic up to 50x)`;
       pill.className = 'engine-pill ready';
-      pillText.textContent = `${workers.length}x Dynamic Stockfish Ready`;
+      pillText.textContent = `Stockfish Ready (Auto: Games÷10, max 50x)`;
       return;
     } catch (_) {}
   }
@@ -789,6 +795,47 @@ async function initEngine() {
   $('engineModeSelect').value = 'v7';
   pill.className = 'engine-pill warn';
   pillText.textContent = 'V7 Instant Mode';
+}
+
+
+async function ensurePoolSize(desiredCount) {
+  if (activeBackend !== 'wasm' || !activeWasmSource) return browserPool;
+  const target = Math.max(1, Math.min(50, Math.floor(desiredCount)));
+
+  // Scale down if user explicitly picked a smaller X (e.g. 1x)
+  while (browserPool.length > target) {
+    const w = browserPool.pop();
+    w.terminate();
+  }
+
+  // Scale up in waves of 8 so browser spawns smoothly without choking
+  const needed = target - browserPool.length;
+  if (needed > 0) {
+    const pillText = $('engineStatusText');
+    let spawned = 0;
+    while (browserPool.length < target && !abortScan) {
+      const batch = Math.min(8, target - browserPool.length);
+      pillText.textContent = `Scaling Stockfish (${browserPool.length}/${target}x)…`;
+      setStatus(`Scaling parallel Stockfish workers (${browserPool.length}/${target}x)…`, true, 24);
+      const results = await Promise.allSettled(
+        Array.from({ length: batch }, () => trySpawnSingleWorker(activeWasmSource, 16))
+      );
+      let anySucceeded = false;
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          browserPool.push(r.value);
+          spawned++;
+          anySucceeded = true;
+        }
+      }
+      // If browser hits hard worker/memory ceiling, stop spawning and use what succeeded
+      if (!anySucceeded) break;
+    }
+    pillText.textContent = `${browserPool.length}x Stockfish Active`;
+  } else {
+    $('engineStatusText').textContent = `${browserPool.length}x Stockfish Active`;
+  }
+  return browserPool;
 }
 
 // ================= CHESS ENGINE & MOVE PARSER =================
@@ -1623,6 +1670,16 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
         setStatus(`Verifying sacrifices (${processed}/${candidates.length})…`, true, pct);
       }
     } else {
+      // Determine desired worker count: Auto = Math.round(games / 10) capped at 50, or manual override
+      const parallelChoice = $('parallelSelect').value || 'auto';
+      const autoWorkers = Math.min(50, Math.max(1, Math.round(gamesPool.length / 10)));
+      const requestedWorkers = parallelChoice === 'auto'
+        ? autoWorkers
+        : Math.min(50, Math.max(1, Number(parallelChoice) || autoWorkers));
+      // No need to spawn more workers than actual sacrifice candidates to evaluate
+      const effectiveWorkers = Math.max(1, Math.min(requestedWorkers, candidates.length));
+      await ensurePoolSize(effectiveWorkers);
+
       // CONTINUOUS WORK-QUEUE across all Browser Stockfish WASM workers (zero idle time!)
       let nextIdx = 0;
       const runWorker = async (worker) => {
@@ -1671,7 +1728,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     const totalSec = ((performance.now() - startTime) / 1000).toFixed(1);
     $('statSpeedSub').textContent = `Done in ${totalSec}s`;
     lastScanSummary = {
-      username, backend: useStockfish ? backendLabel : 'V7 Instant',
+      username, backend: useStockfish ? (activeBackend === 'wasm' ? `Stockfish WASM (${browserPool.length}x)` : backendLabel) : 'V7 Instant',
       gamesScanned: gamesPool.length, totalUserMoves, candidatesCount: candidates.length,
       triageCut, deepChecked, brilliantsCount: foundBrilliants.length,
       nearMissCount: nearMisses.length, baseDepth, strictness, totalSec
@@ -1754,7 +1811,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v17 REPORT ===`,
+    `=== BRILLIANT COUNTER v18 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
