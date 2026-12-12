@@ -603,7 +603,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <button type="button" class="btn-icon" id="toggleOptsBtn" title="Scan settings" style="padding:6px 12px;font-size:12.5px;border-radius:99px">⚙ Options</button>
       <div class="engine-pill ready" id="engineStatusPill" title="Brilliant Counter V3.0">
         <span class="engine-dot"></span>
-        <span id="engineStatusText">V3.0</span>
+        <span id="engineStatusText">V3.1</span>
       </div>
     </div>
   </nav>
@@ -919,7 +919,7 @@ class BrowserStockfishWorker {
     await this.waitFor(l => l === 'readyok', null, 6000);
   }
 
-  // Deterministic fixed-depth search (zero wall-clock movetime jitter)
+  // Deterministic fixed-depth search with full PV continuation capture
   async go(depth, multipv, timeoutMs = 25000) {
     if (this.dead) return [];
     if (this.currentMultiPV !== multipv) {
@@ -941,13 +941,14 @@ class BrowserStockfishWorker {
             const scType = parts[scIdx + 1];
             const scVal = parseInt(parts[scIdx + 2], 10);
             const pvIdx = parts.indexOf('pv');
-            const move = parts[pvIdx + 1];
+            const pvMoves = parts.slice(pvIdx + 1).filter(m => /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(m));
+            const move = pvMoves[0];
             if (!move || Number.isNaN(scVal)) return;
             const isMate = scType === 'mate';
             const cp = isMate
               ? (scVal > 0 ? (10000 - Math.abs(scVal) * 10) : (-10000 + Math.abs(scVal) * 10))
               : scVal;
-            lines[mpv] = { move, cp, isMate, mateIn: isMate ? scVal : null };
+            lines[mpv] = { move, pv: pvMoves, cp, isMate, mateIn: isMate ? scVal : null };
           } catch (_) {}
         }
       },
@@ -1061,7 +1062,7 @@ class BrowserStockfishWorker {
     let afterCapture = null;
     if (played_uci && capture_uci && played && best) {
       const isGettingMated = played.isMate && (played.mateIn || played.cp) < 0;
-      if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 35))) {
+      if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 45))) {
         this.send(`position fen ${fen} moves ${played_uci} ${capture_uci}`);
         const capTop = await this.go(Math.max(10, depth - 1), 1, 20000);
         if (capTop.length) afterCapture = capTop[0];
@@ -1069,7 +1070,20 @@ class BrowserStockfishWorker {
     }
 
     if (!best || !played) return { ok: false, id: item.id };
-    return { ok: true, id: item.id, triageRejected: false, deepVerified, best, second, third, played, afterCapture };
+    return {
+      ok: true,
+      id: item.id,
+      triageRejected: false,
+      deepVerified,
+      best,
+      second,
+      third,
+      played,
+      afterCapture,
+      bestPv: Array.isArray(best.pv) ? best.pv : [],
+      playedPv: Array.isArray(played.pv) ? played.pv : [],
+      afterCapPv: Array.isArray(afterCapture?.pv) ? afterCapture.pv : []
+    };
   }
 
   terminate() {
@@ -1129,7 +1143,7 @@ async function initEngine() {
           activeBackend = 'local';
           backendLabel = `${data.engine || 'Stockfish'} (${data.workers || 2}x Local)`;
           pill.className = 'engine-pill ready';
-          pillText.textContent = 'V3.0';
+          pillText.textContent = 'V3.1';
           return;
         }
       }
@@ -1169,7 +1183,7 @@ async function initEngine() {
       activeBackend = 'wasm';
       backendLabel = engineName;
       pill.className = 'engine-pill ready';
-      pillText.textContent = 'V3.0';
+      pillText.textContent = 'V3.1';
       return;
     } catch (_) {
       // Try next engine source
@@ -1179,7 +1193,7 @@ async function initEngine() {
   activeBackend = 'v7';
   backendLabel = 'V7 Instant';
   pill.className = 'engine-pill ready';
-  pillText.textContent = 'V3.0';
+  pillText.textContent = 'V3.1';
 }
 
 // ================= CHESS ENGINE & MOVE PARSER =================
@@ -1508,23 +1522,25 @@ function staticExchangeNetLoss(afterBoard, sq, initialCapturedVal) {
 // Checks if, even after the opponent captures our "sacrificed" piece, we have an immediate
 // winning/free counter-capture on an enemy piece (e.g., pawn attacking enemy Queen while our Bishop hangs,
 // or Queen capturing Bishop & attacking an undefended Knight while our Rook hangs).
-function getBestImmediateCounterGain(afterBoard, oppCaptureMove, moverColor) {
+// V3.1 Counter-Attack Helper: only subtracts when opponent's capture leaves an UNDEFENDED
+// high-value target (>= 5 pts, e.g. Queen/Rook) that is clearly hanging, capped so real sacs pass to Stockfish.
+function getBestImmediateCounterGain(afterBoard, oppCaptureMove, sacPieceVal) {
   if (!oppCaptureMove) return 0;
   const simAfterOpp = afterBoard.clone();
   simAfterOpp.applyRawMove(oppCaptureMove);
   const myReplies = simAfterOpp.moves(true).filter(m => m.captured);
-  let bestGain = 0;
+  let bestFreeGain = 0;
   for (const rm of myReplies) {
     const capVal = PIECE_VAL[rm.captured] || 0;
-    if (capVal < 3) continue;
+    if (capVal < 5 || capVal < sacPieceVal) continue;
     const afterMyCounter = simAfterOpp.clone();
     afterMyCounter.applyRawMove(rm);
-    // Net gain of our counter-capture via SEE (if enemy piece is undefended or higher value, gain is positive)
     const netLoss = staticExchangeNetLoss(afterMyCounter, rm.to, capVal);
-    const netGain = -netLoss;
-    if (netGain > bestGain) bestGain = netGain;
+    if (netLoss <= 0 && capVal > bestFreeGain) {
+      bestFreeGain = capVal;
+    }
   }
-  return bestGain;
+  return Math.min(bestFreeGain, Math.max(0, sacPieceVal - 2));
 }
 
 // Stage 2: Broad Sacrifice Candidate Generator
@@ -1549,18 +1565,16 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
       capturesOnDest.sort((a, b) => (a.piece === 'k' ? 100 : (PIECE_VAL[a.piece] || 0)) - (b.piece === 'k' ? 100 : (PIECE_VAL[b.piece] || 0)));
       const seeLoss = staticExchangeNetLoss(after, moveObj.to, capturedVal);
       const rawMaterialOffer = movedVal - capturedVal;
-      // Broad candidate rule: accept if SEE >= 2 OR if a rook/queen/minor is offered for less (raw >= 2 & SEE >= 1)
       if ((seeLoss >= 2 || (rawMaterialOffer >= 2 && seeLoss >= 1)) && (!capturingAdvPawn || seeLoss >= 3)) {
         const cap = capturesOnDest[0];
-        // V3.0 Rule: Check if our move also creates/maintains a winning counter-capture worth >= the offered material
-        const counterGain = getBestImmediateCounterGain(after, cap, moverColor);
+        const counterGain = getBestImmediateCounterGain(after, cap, movedVal);
         const effectiveSacLoss = seeLoss - counterGain;
         if (effectiveSacLoss >= 2 || (rawMaterialOffer - counterGain >= 2 && effectiveSacLoss >= 1)) {
           const sacType = (moveObj.piece === 'r' && seeLoss === 2)
             ? 'Exchange Sacrifice'
             : (!moveObj.captured ? 'Quiet Piece Sacrifice' : 'Piece Sacrifice');
           return {
-            isSac: true, seeLoss: Math.max(effectiveSacLoss, 1), materialOffer: Math.max(effectiveSacLoss, rawMaterialOffer - counterGain),
+            isSac: true, seeLoss: Math.max(effectiveSacLoss, 2), materialOffer: Math.max(effectiveSacLoss, rawMaterialOffer - counterGain),
             captureMove: cap,
             captureUci: cap.from + cap.to + (cap.promotion || ''),
             type: sacType,
@@ -1571,7 +1585,28 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
     }
   }
 
-  // 2. Hanging-Piece / Quiet / Counter-Sacrifice elsewhere on the board
+  // 2. Meaningful Pawn Sacrifice (central/attacking square where opponent can capture cleanly)
+  if (movedVal === 1 && !wasInCheck && !moveObj.captured && targetRC) {
+    const capturesOnPawn = oppReplies.filter(r => r.to === moveObj.to && r.captured);
+    const isAttackingSquare = (moverColor === 'w' && targetRC.r <= 4) || (moverColor === 'b' && targetRC.r >= 3);
+    const isCentral = targetRC.c >= 2 && targetRC.c <= 5;
+    if (capturesOnPawn.length > 0 && (isAttackingSquare || isCentral)) {
+      capturesOnPawn.sort((a, b) => (a.piece === 'k' ? 100 : (PIECE_VAL[a.piece] || 0)) - (b.piece === 'k' ? 100 : (PIECE_VAL[b.piece] || 0)));
+      const seeLoss = staticExchangeNetLoss(after, moveObj.to, 0);
+      if (seeLoss >= 1) {
+        const cap = capturesOnPawn[0];
+        return {
+          isSac: true, seeLoss: 2, materialOffer: 2,
+          captureMove: cap,
+          captureUci: cap.from + cap.to + (cap.promotion || ''),
+          type: 'Pawn Sacrifice',
+          reason: `Sacrificed pawn on ${moveObj.to} (${moveObj.san}) to open lines`
+        };
+      }
+    }
+  }
+
+  // 3. Hanging-Piece / Quiet / Counter-Sacrifice elsewhere on the board
   if (!wasInCheck) {
     const hangingElsewhere = oppReplies.filter(r => r.captured && (PIECE_VAL[r.captured] || 0) >= 3 && r.to !== moveObj.to);
     const checkedSquares = new Set();
@@ -1580,7 +1615,6 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
       checkedSquares.add(threat.to);
       const netSac = staticExchangeNetLoss(after, threat.to, 0) - capturedVal;
       if (netSac >= 2) {
-        // Distinguish deliberate offer from a piece that was already trapped with zero safe squares
         const legalBefore = kchessBefore.moves(true);
         const pieceEscapeMoves = legalBefore.filter(m => m.from === threat.to);
         let hadSafeEscape = pieceEscapeMoves.length === 0 ? false : pieceEscapeMoves.some(em => {
@@ -1588,13 +1622,10 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
           sim.applyRawMove(em);
           return staticExchangeNetLoss(sim, em.to, em.captured ? (PIECE_VAL[em.captured] || 0) : 0) <= 0;
         });
-        // Also allow if the piece wasn't even attacked before our move (we deliberately exposed it!)
         const threatRC = KChess.sqToRC(threat.to);
         const wasAttackedBefore = threatRC ? kchessBefore.isSquareAttacked(threatRC.r, threatRC.c, oppColor) : false;
         if (!wasAttackedBefore || hadSafeEscape) {
-          // V3.0 Rule: Account for what we already captured + any equal/higher value enemy piece we attack after our move!
-          // Example: Pawn attacks enemy Queen while Bishop hangs, or Queen takes Bishop & attacks undefended Knight while Rook hangs.
-          const counterGain = getBestImmediateCounterGain(after, threat, moverColor);
+          const counterGain = getBestImmediateCounterGain(after, threat, PIECE_VAL[threat.captured] || 3);
           const trueNetSac = netSac - counterGain;
           if (trueNetSac >= 2) {
             return {
@@ -1728,11 +1759,12 @@ function classifyStockfishResult(c, sf) {
   const notAlreadyCompletelyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
 
   // Condition 5 (Stage 7): Rating-aware uniqueness / meaningfulness
-  // Prevents routine non-blunder +eval moves from slipping through when normal alternatives are just as good
+  // Prevents routine non-blunder +eval moves while allowing genuine sacrifices tied/close with quiet moves
   const epThird = sf.third ? cpToExpectedPoints(sf.third) : Math.max(0, epSecond - 0.08);
+  const minSpread = Math.max(0.008, cfg.minUniquenessEp * 0.75);
   const ratingAwarePass = (isMatingSac && !secondIsAlsoMate)
-    || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp)
-    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.7 && (epPlayed - epThird) >= cfg.minUniquenessEp);
+    || (isTopMove && ((epPlayed - epSecond) >= minSpread || epLoss === 0))
+    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.85 && (epPlayed - epThird) >= minSpread);
 
   const missedReasons = [];
   if (!hasMeaningfulSac) missedReasons.push('stage3_not_meaningful_sac');
@@ -1757,6 +1789,7 @@ function classifyStockfishResult(c, sf) {
     bestUci: sf.best.move, playedUci: uciPlayed,
     myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
     captureUci: c.sac.captureUci || null, sacSeeLoss: c.sac.seeLoss || 0,
+    bestPv: sf.bestPv || [], playedPv: sf.playedPv || [], afterCapPv: sf.afterCapPv || [],
     gameMoves: c.gameMoves || [], brilliantPly: c.brilliantPly ?? 0,
     missedReason: missedReasons.join(', ')
   };
@@ -2203,7 +2236,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
           if (move.color === myColor) {
             totalUserMoves++;
             // Stage 1 & Stage 2: Collect every player move & run broad sacrifice candidate generation
-            if (ply >= 8 && getMaterialBalance(board, myColor) <= cfg.maxMatBal) {
+            if (ply >= 5 && getMaterialBalance(board, myColor) <= (cfg.maxMatBal + 2)) {
               const sac = detectSacrificeCandidate(board, move);
               if (sac.isSac) {
                 totalSacsFound++;
@@ -2979,72 +3012,27 @@ function getMemeSacrificeLine(item, brillMove) {
   };
 }
 
-function findMissedPossibility(item, moves, brillPly) {
-  const oppReply = moves[brillPly + 1];
-  const myNext = moves[brillPly + 2];
-  const capSq = uciToSquares(item.captureUci);
-
-  if (capSq && (!oppReply || oppReply.from !== capSq.from || oppReply.to !== capSq.to)) {
-    const afterBrill = new KChess(item.fenAfter);
-    const legalOpp = afterBrill.moves(true);
-    const capMove = legalOpp.find(m => m.from === capSq.from && m.to === capSq.to);
-    if (capMove) {
-      afterBrill.applyRawMove(capMove);
-      const myReplies = afterBrill.moves(true);
-      let bestPunish = null, bestScore = -99999;
-      for (const rm of myReplies) {
-        const sim = afterBrill.clone();
-        sim.applyRawMove(rm);
-        if (sim.inCheck(sim.turn) && sim.moves(true).length === 0) {
-          bestPunish = rm; bestScore = 99999; break;
-        }
-        const sc = (rm.captured ? (PIECE_VAL[rm.captured] || 0) * 120 : 0) + (sim.inCheck(sim.turn) ? 90 : 0) + staticPositionScore(sim, item.playerColor) * 0.1;
-        if (sc > bestScore) { bestScore = sc; bestPunish = rm; }
-      }
-      return {
-        type: 'what_if_capture',
-        fenAfterCap: afterBrill.fen(),
-        capMove,
-        punishMove: bestPunish,
-        headline: bestScore >= 99999 ? 'What if they took? Instant Checkmate. ☠️' : 'What if they actually took the bait?',
-        text: bestPunish
-          ? `${item.opponent} chickened out and didn't take on ${capSq.to}. If they had played ${capSq.from}→${capSq.to}, you would've punished them immediately with ${bestPunish.from}→${bestPunish.to} (${item.afterCapEvalText})!`
-          : `${item.opponent} declined the gift — and for good reason. Taking on ${capSq.to} leaves them completely busted (${item.afterCapEvalText}).`
-      };
-    }
+// Validates a sequence of UCI moves legally against a starting FEN so we never display illegal arrows
+function extractLegalPvMoves(startFen, uciList, maxLen = 4) {
+  const valid = [];
+  if (!Array.isArray(uciList) || !uciList.length) return valid;
+  const sim = new KChess(startFen);
+  for (const uci of uciList.slice(0, maxLen)) {
+    if (!uci || uci.length < 4) break;
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+    const promo = uci.length >= 5 ? uci[4].toLowerCase() : null;
+    const legal = sim.moves(true);
+    const found = legal.find(m => m.from === from && m.to === to && (!promo || m.promotion === promo));
+    if (!found) break;
+    valid.push({ from, to, san: `${from}→${to}`, color: found.color });
+    sim.applyRawMove(found);
   }
-
-  if (oppReply && myNext) {
-    const bAfterOpp = new KChess(item.fenAfter);
-    bAfterOpp.applyRawMove(oppReply);
-    const legalMine = bAfterOpp.moves(true);
-    let bestAlt = null, bestAltScore = -99999, playedScore = 0;
-    for (const m of legalMine) {
-      const sim = bAfterOpp.clone();
-      sim.applyRawMove(m);
-      const isMate = sim.inCheck(sim.turn) && sim.moves(true).length === 0;
-      const sc = isMate ? 99999 : (m.captured ? (PIECE_VAL[m.captured] || 0) * 100 : 0) + (sim.inCheck(sim.turn) ? 60 : 0);
-      if (m.from === myNext.from && m.to === myNext.to) playedScore = sc;
-      if (sc > bestAltScore) { bestAltScore = sc; bestAlt = m; }
-    }
-    if (bestAlt && (bestAlt.from !== myNext.from || bestAlt.to !== myNext.to) && bestAltScore >= playedScore + 180) {
-      return {
-        type: 'missed_followup',
-        fenBeforeFollowup: bAfterOpp.fen(),
-        altMove: bestAlt,
-        playedMove: myNext,
-        headline: bestAltScore >= 99999 ? 'Wait… you had Mate in 1 right after! 👀' : 'Ooh, there was an even spicier follow-up!',
-        text: bestAltScore >= 99999
-          ? `After ${oppReply.san}, you went with ${myNext.san} — still cool, but ${bestAlt.from}→${bestAlt.to} was an instant checkmate on the spot!`
-          : `After ${oppReply.san}, you played ${myNext.san}, while ${bestAlt.from}→${bestAlt.to} (gold arrow) was an even sharper tactical strike.`
-      };
-    }
-  }
-  return null;
+  return valid;
 }
 
 function buildReviewSteps(state) {
-  const { item, moves, fens, brillPly, brillPosIdx } = state;
+  const { item, moves, fens, brillPly } = state;
   const brillMove = moves[brillPly] || { from: item.from, to: item.to, san: item.san };
   const steps = [];
 
@@ -3064,7 +3052,7 @@ function buildReviewSteps(state) {
     glide: null
   });
 
-  // Step 2: The Brilliant Move (glides piece + pops !! + draws Cyan arrow + meme line!)
+  // Step 2: The Brilliant Move (glides piece + pops !! + draws Cyan arrow + meme line)
   const meme = getMemeSacrificeLine(item, brillMove);
   const epDiff = Math.max(0, (item.epPlayed - item.epSecond) * 100).toFixed(1);
   steps.push({
@@ -3073,7 +3061,7 @@ function buildReviewSteps(state) {
     headline: meme.headline,
     headlineClass: '',
     story: meme.story,
-    subnote: `${item.sacType} · Eval ${item.evalText} (+${epDiff}% better than the 2nd-best move)`,
+    subnote: `${item.sacType} · Eval ${item.evalText} (+${epDiff}% vs #2 move; engine PV is a recommendation)`,
     fen: item.fenAfter,
     fromSq: item.from,
     toSq: item.to,
@@ -3083,33 +3071,50 @@ function buildReviewSteps(state) {
     glide: { fenBefore: item.fenBefore, move: brillMove }
   });
 
-  // Step 3: Offered Capture / Why Taking Fails
+  // Step 3: Opponent Accepting the Sacrifice (Red arrow = capture, Gold arrow = Stockfish's recommended punishment PV)
   const capSq = uciToSquares(item.captureUci);
   if (capSq) {
+    const afterBrill = new KChess(item.fenAfter);
+    const legalAfterBrill = afterBrill.moves(true);
+    const legalCap = legalAfterBrill.find(m => m.from === capSq.from && m.to === capSq.to);
+    let fenAfterAccepted = item.fenAfter;
+    let validPunishPv = [];
+    if (legalCap) {
+      afterBrill.applyRawMove(legalCap);
+      fenAfterAccepted = afterBrill.fen();
+      validPunishPv = extractLegalPvMoves(fenAfterAccepted, item.afterCapPv, 3);
+    }
     const isMateCap = item.afterCapEvalText && item.afterCapEvalText.startsWith('#');
+    const step3Arrows = [];
+    if (legalCap) {
+      step3Arrows.push({ from: capSq.from, to: capSq.to, color: '#ef6b6b', opacity: 0.94, animate: true });
+    }
+    if (validPunishPv.length > 0) {
+      step3Arrows.push({ from: validPunishPv[0].from, to: validPunishPv[0].to, color: '#f3cb70', opacity: 0.96, animate: true });
+    }
+
+    const punishHint = validPunishPv.length > 0
+      ? ` Engine recommends following up with ${validPunishPv.map(m => m.san).join(', ')} (${item.afterCapEvalText}).`
+      : ` Recommended continuation eval: ${item.afterCapEvalText}.`;
+
     steps.push({
-      badge: 'THE TRAP',
+      badge: 'IF THEY TAKE',
       badgeClass: 'red',
-      headline: isMateCap ? `Touch that piece and it's ${item.afterCapEvalText}! ☠️` : 'Looks free… definitely NOT free.',
+      headline: isMateCap ? `If they take (${capSq.from}→${capSq.to}), it's ${item.afterCapEvalText}! ☠️` : `If ${item.opponent} takes (${capSq.from}→${capSq.to})…`,
       headlineClass: '',
-      story: isMateCap
-        ? `The red arrow shows the "free" piece you offered on ${capSq.to}. If ${item.opponent} gets greedy and plays ${capSq.from}→${capSq.to}, it's forced checkmate (${item.afterCapEvalText})!`
-        : `The red arrow shows the piece hanging on ${capSq.to}. Stockfish checked ${capSq.from}→${capSq.to} and confirmed taking it just hands you a crushing ${item.afterCapEvalText} advantage.`,
-      subnote: `If opponent takes (${capSq.from}→${capSq.to}) → Eval stays ${item.afterCapEvalText}`,
-      fen: item.fenAfter,
-      fromSq: item.from,
-      toSq: item.to,
-      arrows: [
-        { from: item.from, to: item.to, color: '#26c2a3', opacity: 0.55, animate: false },
-        { from: capSq.from, to: capSq.to, color: '#ef6b6b', opacity: 0.95, animate: true }
-      ],
-      showBadge: true,
+      story: `Red arrow shows ${item.opponent} accepting the sacrifice.${punishHint} (Engine lines are recommended continuations, not guaranteed outcomes.)`,
+      subnote: validPunishPv.length ? `Gold arrow = recommended reply ${validPunishPv[0].san}` : `Post-capture eval: ${item.afterCapEvalText}`,
+      fen: legalCap ? fenAfterAccepted : item.fenAfter,
+      fromSq: legalCap ? capSq.from : item.from,
+      toSq: legalCap ? capSq.to : item.to,
+      arrows: step3Arrows,
+      showBadge: !legalCap,
       animateBadge: false,
       glide: null
     });
   }
 
-  // Step 4..N: Actual Game Continuation (up to 4 moves after Brilliant)
+  // Step 4..N: Actual Game Continuation (up to 4 moves after Brilliant, evaluated against actual position)
   const maxFollow = Math.min(moves.length - 1, brillPly + 4);
   for (let p = brillPly + 1; p <= maxFollow; p++) {
     const m = moves[p];
@@ -3121,24 +3126,24 @@ function buildReviewSteps(state) {
 
     let headline = isMine ? `You followed up with ${prefix}${m.san}` : `${item.opponent} played ${prefix}${m.san}`;
     let story = isMine
-      ? `Keeping the pressure cranked up — you played ${prefix}${m.san} right after.`
-      : `In the real game, ${item.opponent} responded with ${prefix}${m.san}.`;
+      ? `In the actual game, you played ${prefix}${m.san} from this position.`
+      : `In the actual game, ${item.opponent} chose ${prefix}${m.san} here.`;
 
     if (tookBait) {
-      headline = `Bro actually took the bait!! (${prefix}${m.san}) 🎣`;
-      story = `${item.opponent} couldn't resist and grabbed the sacrificed piece with ${prefix}${m.san}. Exactly what you wanted!`;
+      headline = `Opponent took on ${m.to} (${prefix}${m.san}) 🎣`;
+      story = `${item.opponent} accepted the sacrifice in the actual game with ${prefix}${m.san}.`;
     } else if (isFirstOppReply && capSq) {
-      headline = `${item.opponent} said "nah I'm good" (${prefix}${m.san})`;
-      story = `They smelled the trap and declined the sacrifice with ${prefix}${m.san} instead of taking on ${capSq.to}.`;
+      headline = `${item.opponent} declined ${capSq.from}→${capSq.to} with ${prefix}${m.san}`;
+      story = `Instead of capturing on ${capSq.to}, ${item.opponent} played ${prefix}${m.san} in the game.`;
     }
 
     steps.push({
-      badge: isMine ? 'YOUR FOLLOW-UP' : 'OPPONENT REPLY',
+      badge: isMine ? 'YOUR MOVE IN GAME' : 'OPPONENT IN GAME',
       badgeClass: 'green',
       headline,
       headlineClass: 'green',
       story,
-      subnote: `Move ${p + 1} of ${moves.length} in the actual game`,
+      subnote: `Actual game move ${p + 1} of ${moves.length}`,
       fen: fens[p + 1],
       fromSq: m.from,
       toSq: m.to,
@@ -3147,51 +3152,6 @@ function buildReviewSteps(state) {
       animateBadge: false,
       glide: { fenBefore: fens[p], move: m }
     });
-  }
-
-  // Final Step (Optional): What If / Missed Possibility
-  const whatIf = findMissedPossibility(item, moves, brillPly);
-  if (whatIf) {
-    if (whatIf.type === 'what_if_capture') {
-      const arrows = [{ from: whatIf.capMove.from, to: whatIf.capMove.to, color: '#ef6b6b', opacity: 0.8, animate: true }];
-      if (whatIf.punishMove) {
-        arrows.push({ from: whatIf.punishMove.from, to: whatIf.punishMove.to, color: '#f3cb70', opacity: 0.95, animate: true });
-      }
-      steps.push({
-        badge: 'WHAT IF?',
-        badgeClass: 'gold',
-        headline: whatIf.headline,
-        headlineClass: 'gold',
-        story: whatIf.text,
-        subnote: `Gold arrow = your immediate punishment if they accepted`,
-        fen: whatIf.fenAfterCap,
-        fromSq: whatIf.capMove.from,
-        toSq: whatIf.capMove.to,
-        arrows,
-        showBadge: false,
-        animateBadge: false,
-        glide: null
-      });
-    } else if (whatIf.type === 'missed_followup') {
-      steps.push({
-        badge: 'MISSED LINE',
-        badgeClass: 'gold',
-        headline: whatIf.headline,
-        headlineClass: 'gold',
-        story: whatIf.text,
-        subnote: `Green = what you played · Gold = the stronger tactical option`,
-        fen: whatIf.fenBeforeFollowup,
-        fromSq: whatIf.altMove.from,
-        toSq: whatIf.altMove.to,
-        arrows: [
-          { from: whatIf.playedMove.from, to: whatIf.playedMove.to, color: '#9be66b', opacity: 0.55, animate: false },
-          { from: whatIf.altMove.from, to: whatIf.altMove.to, color: '#f3cb70', opacity: 0.96, animate: true }
-        ],
-        showBadge: false,
-        animateBadge: false,
-        glide: null
-      });
-    }
   }
 
   return steps;
