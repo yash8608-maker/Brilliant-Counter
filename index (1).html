@@ -1,0 +1,2177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d110e">
+<meta name="description" content="Find every Brilliant (!!) sacrifice in your Chess.com games — free, fast, and 100% in your browser with Stockfish WASM.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2326c2a3'/%3E%3Cstop offset='100%25' stop-color='%23179b81'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23g)' stroke='%23ffffff' stroke-width='3'/%3E%3Ctext x='32' y='43' font-size='32' font-weight='900' text-anchor='middle' fill='%23ffffff' font-family='Inter,system-ui,sans-serif'%3E!!%3C/text%3E%3C/svg%3E">
+<meta property="og:title" content="Brilliant Counter — Free Chess.com Brilliant Move Finder">
+<meta property="og:description" content="Find every Brilliant (!!) sacrifice in your Chess.com games — 100% free, fast, and in your browser.">
+<title>Brilliant Counter — Free Chess.com Brilliant Move Finder</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0d110e;
+  --surface:#141a16;
+  --surface2:#1b231e;
+  --line:#27332b;
+  --line-strong:#35473b;
+  --text:#f3f7f2;
+  --muted:#8fa093;
+  --green:#81b64c;
+  --green-bright:#9be66b;
+  --cyan:#26c2a3;
+  --gold:#f3cb70;
+  --red:#ef6b6b;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;-webkit-font-smoothing:antialiased}
+body{
+  background:
+    radial-gradient(900px 420px at 50% -80px, rgba(38,194,163,.12), transparent 65%),
+    radial-gradient(600px 360px at 85% 10%, rgba(129,182,76,.09), transparent 60%),
+    var(--bg);
+  min-height:100vh;
+}
+main{max-width:1080px;margin:0 auto;padding:24px 20px 80px}
+
+.nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:44px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:850;font-size:17px;letter-spacing:-.01em;text-decoration:none;color:var(--text)}
+.brand-mark{
+  width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--cyan),#1a8f77);
+  display:grid;place-items:center;font-size:13px;font-weight:900;color:#fff;
+  box-shadow:0 4px 14px rgba(38,194,163,.3);
+}
+.brand span{color:var(--cyan)}
+.engine-pill{
+  display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:650;
+  padding:6px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--line);color:var(--muted);
+}
+.engine-dot{width:7px;height:7px;border-radius:50%;background:var(--gold)}
+.engine-pill.ready{color:var(--green-bright);border-color:#2e4a34}
+.engine-pill.ready .engine-dot{background:var(--green-bright);box-shadow:0 0 8px var(--green-bright)}
+.engine-pill.warn{color:var(--gold);border-color:#574827}
+
+.hero{text-align:center;max-width:680px;margin:0 auto 28px}
+.hero h1{
+  font-size:clamp(34px,5.8vw,54px);line-height:1.05;letter-spacing:-.045em;margin:0 0 12px;font-weight:850;
+}
+.hero h1 .accent{
+  background:linear-gradient(90deg,var(--cyan),var(--green-bright));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.hero p{color:var(--muted);font-size:16px;margin:0 auto;max-width:540px}
+
+.search-shell{max-width:660px;margin:0 auto 14px}
+.search-bar{
+  display:flex;align-items:center;gap:8px;padding:6px;
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:16px;
+  box-shadow:0 12px 32px rgba(0,0,0,.35);transition:border-color .15s,box-shadow .15s;
+}
+.search-bar:focus-within{border-color:var(--cyan);box-shadow:0 12px 36px rgba(38,194,163,.14)}
+.search-bar input{
+  flex:1;min-width:0;background:transparent;border:0;padding:12px 14px;
+  color:var(--text);font-size:16px;outline:none;font-weight:500;
+}
+.search-bar input::placeholder{color:#6d7f72}
+button{
+  font:inherit;cursor:pointer;border:0;border-radius:11px;font-weight:750;
+  transition:transform .1s,opacity .15s,background .15s,border-color .15s;
+}
+button:active:not(:disabled){transform:scale(.98)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.btn-primary{
+  background:linear-gradient(135deg,var(--green-bright),var(--green));color:#0d1a09;
+  padding:12px 22px;font-size:14.5px;white-space:nowrap;
+}
+.btn-primary:hover:not(:disabled){filter:brightness(1.05)}
+.btn-danger{
+  background:#3a1d1d;color:#f7a1a1;border:1px solid #633131;padding:12px 18px;font-size:14px;
+}
+.btn-icon{
+  background:var(--surface2);color:var(--muted);border:1px solid var(--line);
+  padding:11px 13px;font-size:13.5px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+}
+.btn-icon:hover{color:var(--text);border-color:var(--line-strong)}
+.btn-icon.active{color:var(--cyan);border-color:#266659;background:rgba(38,194,163,.1)}
+
+.quick-row{
+  display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
+  margin:12px 0 0;font-size:12.5px;color:var(--muted);
+}
+.chip{
+  background:var(--surface);border:1px solid var(--line);color:#c7d4ca;
+  border-radius:99px;padding:4px 12px;font-size:12px;font-weight:600;
+}
+.chip:hover{border-color:var(--cyan);color:var(--cyan)}
+
+.options-drawer{
+  max-width:660px;margin:12px auto 0;padding:14px;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  display:none;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;
+}
+.options-drawer.open{display:grid}
+.opt-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.opt-field label{font-size:10.5px;font-weight:750;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opt-field select{
+  width:100%;max-width:100%;min-width:0;
+  background:var(--surface2);border:1px solid var(--line);border-radius:9px;
+  padding:8px 6px;color:var(--text);font-size:12.5px;outline:none;cursor:pointer;
+}
+.opt-field select:focus{border-color:var(--cyan)}
+
+.progress-card{
+  max-width:660px;margin:18px auto 28px;padding:12px 16px;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  display:none;
+}
+.progress-card.visible{display:block}
+.progress-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted)}
+.progress-left{display:flex;align-items:center;gap:8px;min-width:0}
+.progress-pct{font-weight:800;color:var(--cyan);font-variant-numeric:tabular-nums;white-space:nowrap}
+.progress-track{height:6px;background:#0d120f;border-radius:99px;overflow:hidden;margin-top:9px}
+.progress-fill{height:100%;width:0%;background:linear-gradient(90deg,var(--cyan),var(--green-bright));transition:width .18s ease;border-radius:99px}
+
+.stats-strip{
+  display:none;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 auto 24px;max-width:780px;
+}
+.stats-strip.visible{display:grid}
+.stat-card{
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  padding:14px 18px;text-align:center;
+}
+.stat-card.highlight{border-color:#266659;background:linear-gradient(145deg,#132420,var(--surface))}
+.stat-label{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.stat-val{font-size:30px;font-weight:850;letter-spacing:-.04em;margin:2px 0}
+.stat-card.highlight .stat-val{color:var(--cyan)}
+.stat-sub{font-size:12px;color:#788a7d}
+
+.results-shell{display:none}
+.results-shell.visible{display:block}
+.results-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin-bottom:16px;flex-wrap:wrap;
+}
+.tabs{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px}
+.tab-btn{
+  background:transparent;color:var(--muted);padding:7px 14px;font-size:13px;border-radius:8px;
+}
+.tab-btn.active{background:var(--surface2);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.tab-btn.active.cyan{color:var(--cyan)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap}
+.btn-subtle{
+  background:var(--surface);color:#cfdcd2;border:1px solid var(--line);
+  padding:7px 12px;font-size:12.5px;border-radius:9px;
+}
+.btn-subtle:hover:not(:disabled){border-color:var(--line-strong);color:var(--text)}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:16px}
+.card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  padding:15px;display:flex;flex-direction:column;gap:11px;
+  transition:border-color .15s,transform .15s;
+}
+.card:hover{border-color:#2d5248;transform:translateY(-2px)}
+.card.near-miss{border-color:#4b3e22}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.move-title{font-size:19px;font-weight:850;color:var(--cyan);display:flex;align-items:center;gap:8px;line-height:1.2}
+.card.near-miss .move-title{color:var(--gold)}
+.badge{
+  font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:99px;
+  background:rgba(38,194,163,.15);border:1px solid rgba(38,194,163,.4);color:var(--cyan);
+}
+.badge.gold{background:rgba(243,203,112,.14);border-color:rgba(243,203,112,.4);color:var(--gold)}
+.meta{font-size:12px;color:var(--muted);margin-top:2px}
+.eval-pill{
+  font-size:12px;font-weight:800;padding:3px 9px;border-radius:8px;
+  background:var(--surface2);border:1px solid var(--line);color:var(--green-bright);white-space:nowrap;
+}
+.card.near-miss .eval-pill{color:var(--gold)}
+.board-wrap{
+  width:100%;aspect-ratio:1/1;border-radius:10px;overflow:hidden;
+  border:1px solid var(--line-strong);box-shadow:0 6px 18px rgba(0,0,0,.35);
+}
+.reason{
+  font-size:13px;color:#d6e4da;background:var(--surface2);padding:9px 11px;
+  border-radius:10px;border:1px solid var(--line);line-height:1.4;
+}
+.debug{
+  font-size:11.5px;color:#93a798;background:#101512;padding:8px 10px;border-radius:8px;
+  border:1px dashed var(--line);display:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+.debug.open{display:block}
+.card-actions{display:flex;gap:8px}
+.card-actions button,.card-actions a{
+  flex:1;text-align:center;text-decoration:none;font-size:12px;font-weight:700;
+  padding:8px 10px;border-radius:9px;background:var(--surface2);color:var(--text);
+  border:1px solid var(--line);cursor:pointer;
+}
+.card-actions button.active{background:rgba(38,194,163,.15);border-color:var(--cyan);color:var(--cyan)}
+.card-actions a:hover,.card-actions button:hover{border-color:var(--green-bright)}
+
+.empty{
+  padding:42px 16px;text-align:center;color:var(--muted);grid-column:1/-1;
+  background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);
+}
+.footer{
+  margin-top:56px;padding-top:20px;border-top:1px solid var(--line);
+  color:#6c7d70;font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;
+}
+.loader{
+  display:inline-block;width:13px;height:13px;border:2px solid var(--cyan);
+  border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.profile-card{
+  max-width:660px;margin:18px auto 0;padding:14px 16px;
+  background:linear-gradient(145deg,#15211c,var(--surface));
+  border:1px solid #2b473e;border-radius:16px;
+  display:none;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  box-shadow:0 10px 28px rgba(0,0,0,.28);
+}
+.profile-card.visible{display:flex}
+.profile-left{display:flex;align-items:center;gap:13px;min-width:0}
+.pfp-wrap{
+  width:54px;height:54px;border-radius:14px;overflow:hidden;flex-shrink:0;
+  background:linear-gradient(135deg,#1d362e,#14211d);
+  border:2px solid var(--cyan);display:grid;place-items:center;
+  font-size:20px;font-weight:900;color:var(--cyan);
+  box-shadow:0 0 18px rgba(38,194,163,.22);
+}
+.pfp-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.profile-info{min-width:0}
+.profile-name-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.profile-name{font-size:17px;font-weight:850;color:var(--text);letter-spacing:-.02em}
+.title-badge{
+  font-size:10px;font-weight:900;padding:2px 6px;border-radius:6px;
+  background:#7c2d12;color:#fed7aa;letter-spacing:.04em;
+}
+.profile-sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.btn-cyan{
+  background:linear-gradient(135deg,var(--cyan),#1a9c82);color:#061a15;
+  padding:9px 15px;font-size:13px;font-weight:800;border-radius:10px;
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+}
+.btn-cyan:hover:not(:disabled){filter:brightness(1.08)}
+
+.share-banner{
+  max-width:780px;margin:0 auto 22px;padding:14px 18px;
+  background:linear-gradient(135deg,rgba(38,194,163,.13),rgba(129,182,76,.10));
+  border:1px solid #2b5449;border-radius:16px;
+  display:none;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+}
+.share-banner.visible{display:flex}
+.share-banner-text strong{display:block;font-size:14.5px;color:var(--text)}
+.share-banner-text span{font-size:12.5px;color:var(--muted)}
+.share-banner-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+.modal-backdrop{
+  position:fixed;inset:0;background:rgba(6,10,8,.82);backdrop-filter:blur(6px);
+  display:none;align-items:center;justify-content:center;padding:16px;z-index:999;
+}
+.modal-backdrop.open{display:flex}
+.modal-box{
+  width:100%;max-width:680px;background:var(--surface);border:1px solid var(--line-strong);
+  border-radius:18px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.6);
+  display:flex;flex-direction:column;gap:14px;max-height:92vh;overflow:auto;
+}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.modal-head h3{margin:0;font-size:16px;color:var(--text)}
+.modal-preview{
+  width:100%;border-radius:12px;overflow:hidden;border:1px solid var(--line);
+  background:#0a0e0b;display:flex;justify-content:center;align-items:center;
+}
+.modal-preview img{width:100%;height:auto;max-height:58vh;object-fit:contain;display:block}
+.modal-actions{display:flex;gap:10px;flex-wrap:wrap}
+.modal-actions button{flex:1;min-height:44px}
+
+@media(max-width:720px){
+  main{padding:16px 14px 64px}
+  .nav{margin-bottom:26px}
+  .hero{margin-bottom:20px}
+  .hero p{font-size:14.5px}
+  .options-drawer{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stats-strip{grid-template-columns:repeat(3,1fr);gap:8px}
+  .stat-card{padding:11px 8px}
+  .stat-val{font-size:23px}
+  .stat-label{font-size:9.5px}
+  .stat-sub{font-size:10.5px}
+  .search-bar{flex-wrap:wrap;padding:7px}
+  .search-bar input{width:100%;padding:11px 12px}
+  .btn-icon,.btn-primary,.btn-danger{min-height:44px}
+  .btn-primary{flex:1}
+  .profile-card{padding:12px 14px}
+  .share-banner{padding:13px 14px}
+  .share-banner-actions{width:100%}
+  .share-banner-actions button{flex:1;min-height:42px}
+  .results-bar{flex-direction:column;align-items:stretch}
+  .tabs{width:100%;display:grid;grid-template-columns:1fr 1fr}
+  .toolbar{justify-content:space-between}
+  .toolbar .btn-subtle{flex:1;text-align:center;min-height:38px}
+  .grid{grid-template-columns:1fr}
+  .card-actions{flex-wrap:wrap}
+  .card-actions button,.card-actions a{min-height:40px;display:inline-flex;align-items:center;justify-content:center}
+}
+</style>
+</head>
+<body>
+<main>
+  <nav class="nav">
+    <a class="brand" href="#">
+      <div class="brand-mark">!!</div>
+      <div>Brilliant <span>Counter</span></div>
+    </a>
+    <div class="engine-pill" id="engineStatusPill">
+      <span class="engine-dot"></span>
+      <span id="engineStatusText">Stockfish v12/v13 Ready</span>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <h1>Find every <span class="accent">Brilliant (!!)</span> move you've played.</h1>
+    <p>Scan your Chess.com games for free — verified by Stockfish directly in your browser. No login, no paywall.</p>
+  </section>
+
+  <section class="search-shell">
+    <form class="search-bar" id="lookupForm">
+      <input id="username" autocomplete="off" spellcheck="false" placeholder="Enter Chess.com username…" required>
+      <button type="button" class="btn-icon" id="toggleOptsBtn" title="Scan settings">⚙ Options</button>
+      <button id="submitBtn" type="submit" class="btn-primary">Scan Games ↗</button>
+      <button id="stopBtn" type="button" class="btn-danger" style="display:none">Stop</button>
+    </form>
+
+    <div class="quick-row">
+      <span>Try a player:</span>
+      <button type="button" class="chip" data-example="Hikaru">Hikaru</button>
+      <button type="button" class="chip" data-example="GothamChess">GothamChess</button>
+      <button type="button" class="chip" data-example="MagnusCarlsen">MagnusCarlsen</button>
+      <button type="button" class="chip" data-example="yash86085">yash86085</button>
+    </div>
+
+    <div class="options-drawer" id="optionsDrawer">
+      <div class="opt-field">
+        <label for="gameLimit">Games</label>
+        <select id="gameLimit">
+          <option value="0" selected>All Games</option>
+          <option value="50">Last 50</option>
+          <option value="150">Last 150</option>
+          <option value="500">Last 500</option>
+        </select>
+      </div>
+      <div class="opt-field">
+        <label for="engineModeSelect">Engine</label>
+        <select id="engineModeSelect">
+          <option value="auto" selected>Stockfish</option>
+          <option value="v7">V7 Instant</option>
+        </select>
+      </div>
+      <div class="opt-field">
+        <label for="depthSelect">Depth</label>
+        <select id="depthSelect">
+          <option value="11">Depth 11</option>
+          <option value="13" selected>Depth 13</option>
+          <option value="15">Depth 15</option>
+        </select>
+      </div>
+      <div class="opt-field">
+        <label for="strictness">Accuracy</label>
+        <select id="strictness">
+          <option value="balanced" selected>Balanced</option>
+          <option value="generous">Generous</option>
+          <option value="strict">Strict</option>
+        </select>
+      </div>
+      <div class="opt-field">
+        <label for="powerSelect">Power</label>
+        <select id="powerSelect" title="Number of parallel workers (default 25x, max 50x)">
+          <option value="25" selected>25x (Default)</option>
+          <option value="1">1x</option>
+          <option value="4">4x</option>
+          <option value="10">10x</option>
+          <option value="25">25x</option>
+          <option value="40">40x</option>
+          <option value="50">50x (Max)</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <section class="profile-card" id="profileCard">
+    <div class="profile-left">
+      <div class="pfp-wrap" id="profileAvatar">?</div>
+      <div class="profile-info">
+        <div class="profile-name-row">
+          <span class="profile-name" id="profileUsername">Player</span>
+          <span class="title-badge" id="profileTitle" style="display:none"></span>
+        </div>
+        <div class="profile-sub" id="profileMeta">Loading Chess.com profile…</div>
+      </div>
+    </div>
+    <button type="button" class="btn-cyan" id="shareCountTopBtn" disabled>✦ Share Count Card</button>
+  </section>
+
+  <section class="progress-card" id="progressCard">
+    <div class="progress-top">
+      <div class="progress-left" id="status">Ready.</div>
+      <div class="progress-pct" id="statusPct">0%</div>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progressBar"></div>
+    </div>
+  </section>
+
+  <section class="stats-strip" id="statsStrip">
+    <div class="stat-card">
+      <div class="stat-label">Games Scanned</div>
+      <div class="stat-val" id="statGames">0</div>
+      <div class="stat-sub" id="statMovesSub">0 moves checked</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Sacrifices Found</div>
+      <div class="stat-val" id="statSacs">0</div>
+      <div class="stat-sub" id="statDeepSub">0 deep verified</div>
+    </div>
+    <div class="stat-card highlight">
+      <div class="stat-label">Brilliant Moves (!!)</div>
+      <div class="stat-val" id="statBrilliants">0</div>
+      <div class="stat-sub" id="statSpeedSub">0.0s</div>
+    </div>
+  </section>
+
+  <section class="share-banner" id="shareBanner">
+    <div class="share-banner-text">
+      <strong id="shareBannerTitle">Flex your Brilliant (!!) count!</strong>
+      <span>Download your custom Brilliant Card or challenge a friend to beat your score.</span>
+    </div>
+    <div class="share-banner-actions">
+      <button type="button" class="btn-cyan" id="shareCountBannerBtn">✦ Share Count Image</button>
+      <button type="button" class="btn-subtle" id="challengeFriendBtn">Challenge a Friend ↗</button>
+    </div>
+  </section>
+
+  <section class="results-shell" id="resultsShell">
+    <div class="results-bar">
+      <div class="tabs">
+        <button type="button" class="tab-btn active cyan" id="viewBrilliantsBtn">Brilliants (0)</button>
+        <button type="button" class="tab-btn" id="viewNearMissBtn">Close Calls (0)</button>
+      </div>
+      <div class="toolbar">
+        <button type="button" class="btn-subtle" id="toggleDebugAllBtn">Telemetry</button>
+        <button type="button" class="btn-subtle" id="shareLinkBtn">Share Link</button>
+        <button type="button" class="btn-subtle" id="copyReportBtn" disabled>Copy Report</button>
+        <button type="button" class="btn-subtle" id="exportPgnBtn" disabled>Export PGN</button>
+      </div>
+    </div>
+    <div class="grid" id="brilliantGrid"></div>
+  </section>
+
+  <div class="modal-backdrop" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="shareModalTitle">Share Brilliant Card</h3>
+        <button type="button" class="btn-subtle" id="closeShareModalBtn">✕ Close</button>
+      </div>
+      <div class="modal-preview">
+        <img id="sharePreviewImg" alt="Shareable Brilliant Counter card preview">
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-cyan" id="nativeShareImgBtn">Share Image ↗</button>
+        <button type="button" class="btn-primary" id="downloadShareImgBtn">Download PNG ↓</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <span>Brilliant Counter · Restored v12/v13 Stockfish + V7 Classifier with Parallel Game Slices.</span>
+    <span>100% client-side — your games never leave your device.</span>
+  </footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const CHESS_API = 'https://api.chess.com/pub';
+const FILES = 'abcdefgh';
+const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+let activeBackend = 'v7'; // 'local' | 'wasm' | 'v7'
+let backendLabel = 'V7 Instant';
+let activeWasmSource = null;
+let abortScan = false;
+let foundBrilliants = [];
+let nearMisses = [];
+let lastScanSummary = null;
+let currentProfile = null;
+let activeShareBlob = null;
+let activeShareFilename = 'brilliant-counter.png';
+let activeShareText = '';
+let activeTab = 'brilliants';
+let showAllDebug = false;
+
+// ================= STOCKFISH WORKER (RESTORED v12/v13 LOGIC) =================
+class BrowserStockfishWorker {
+  constructor(worker, revokeFn = null) {
+    this.worker = worker;
+    this.revokeFn = revokeFn;
+    this.currentMultiPV = 1;
+    this.waiters = [];
+    this.dead = false;
+    this.worker.onmessage = (e) => {
+      const line = String(typeof e.data === 'string' ? e.data : (e.data?.data ?? '')).trim();
+      if (!line) return;
+      for (let i = this.waiters.length - 1; i >= 0; i--) {
+        const w = this.waiters[i];
+        if (w.onLine) w.onLine(line);
+        if (w.doneWhen(line)) {
+          this.waiters.splice(i, 1);
+          w.resolve(line);
+        }
+      }
+    };
+    this.worker.onerror = () => {
+      this.dead = true;
+      for (const w of this.waiters.splice(0)) w.resolve('');
+    };
+  }
+
+  send(cmd) {
+    if (this.dead) return;
+    try { this.worker.postMessage(cmd); } catch (_) { this.dead = true; }
+  }
+
+  waitFor(doneWhen, onLine = null, timeoutMs = 8000) {
+    if (this.dead) return Promise.resolve('');
+    return new Promise((resolve) => {
+      const entry = {
+        doneWhen,
+        onLine,
+        resolve: (val) => {
+          clearTimeout(entry.timer);
+          resolve(val);
+        }
+      };
+      entry.timer = setTimeout(() => {
+        const idx = this.waiters.indexOf(entry);
+        if (idx !== -1) this.waiters.splice(idx, 1);
+        this.send('stop');
+        resolve('');
+      }, timeoutMs);
+      this.waiters.push(entry);
+    });
+  }
+
+  async init(hashMb = 16) {
+    this.send('uci');
+    let name = 'Stockfish WASM';
+    await this.waitFor(
+      l => l === 'uciok',
+      l => { if (l.startsWith('id name ')) name = l.slice(8).trim(); },
+      5000
+    );
+    this.send(`setoption name Hash value ${hashMb}`);
+    this.send('setoption name MultiPV value 1');
+    this.currentMultiPV = 1;
+    this.send('isready');
+    await this.waitFor(l => l === 'readyok', null, 4000);
+    this.name = name;
+    return name;
+  }
+
+  async go(depth, multipv, movetimeMs = 1500) {
+    if (this.dead) return [];
+    if (this.currentMultiPV !== multipv) {
+      this.send(`setoption name MultiPV value ${multipv}`);
+      this.currentMultiPV = multipv;
+    }
+    const lines = {};
+    this.send(`go depth ${depth} movetime ${movetimeMs}`);
+    await this.waitFor(
+      l => l.startsWith('bestmove') || l === '',
+      l => {
+        if (l.startsWith('info ') && l.includes(' pv ') && l.includes(' score ')) {
+          const parts = l.split(/\s+/);
+          try {
+            let mpv = 1;
+            const mpvIdx = parts.indexOf('multipv');
+            if (mpvIdx !== -1) mpv = parseInt(parts[mpvIdx + 1], 10) || 1;
+            const scIdx = parts.indexOf('score');
+            const scType = parts[scIdx + 1];
+            const scVal = parseInt(parts[scIdx + 2], 10);
+            const pvIdx = parts.indexOf('pv');
+            const move = parts[pvIdx + 1];
+            if (!move || Number.isNaN(scVal)) return;
+            const isMate = scType === 'mate';
+            const cp = isMate
+              ? (scVal > 0 ? (10000 - Math.abs(scVal) * 10) : (-10000 + Math.abs(scVal) * 10))
+              : scVal;
+            lines[mpv] = { move, cp, isMate, mateIn: isMate ? scVal : null };
+          } catch (_) {}
+        }
+      },
+      movetimeMs + 3500
+    );
+    return Object.keys(lines).map(Number).sort((a, b) => a - b).map(k => lines[k]);
+  }
+
+  // Restored v12/v13 3-Tier evaluation
+  async evaluateCandidate(item) {
+    if (this.dead) return { ok: false, id: item.id };
+    const { fen, played_uci, capture_uci, depth = 13, cfg, skip_triage = false } = item;
+    const min_cp = cfg.minPlayedCp;
+
+    // Tier 1: Depth-8 blunder triage on position AFTER played move
+    if (played_uci && !skip_triage) {
+      this.send(`position fen ${fen} moves ${played_uci}`);
+      const triageTop = await this.go(8, 1, 500);
+      if (triageTop.length) {
+        const opp = triageTop[0];
+        const triageCp = -opp.cp;
+        const triageMateIn = opp.mateIn !== null ? -opp.mateIn : null;
+        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 65))) {
+          return {
+            ok: true,
+            id: item.id,
+            triageRejected: true,
+            best: null,
+            second: null,
+            played: { move: played_uci, cp: triageCp, isMate: opp.isMate, mateIn: triageMateIn },
+            afterCapture: null
+          };
+        }
+      }
+    }
+
+    // Tier 2: Full MultiPV-2 evaluation on position BEFORE player's move
+    this.send(`position fen ${fen}`);
+    const top = await this.go(depth, 2, 1600);
+    const best = top[0] || null;
+    const second = top[1] || null;
+
+    let played = null;
+    if (played_uci) {
+      played = top.find(e => e.move === played_uci) || null;
+      if (!played) {
+        this.send(`position fen ${fen} moves ${played_uci}`);
+        const afterTop = await this.go(Math.max(10, depth - 1), 1, 1000);
+        if (afterTop.length) {
+          const opp = afterTop[0];
+          played = {
+            move: played_uci,
+            cp: -opp.cp,
+            isMate: opp.isMate,
+            mateIn: opp.mateIn !== null ? -opp.mateIn : null
+          };
+        } else {
+          played = { move: played_uci, cp: 9990, isMate: true, mateIn: 1 };
+        }
+      }
+    }
+
+    // Tier 3: Post-capture verification
+    let afterCapture = null;
+    if (played_uci && capture_uci && played && best) {
+      const isGettingMated = played.isMate && (played.mateIn || played.cp) < 0;
+      if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 25))) {
+        this.send(`position fen ${fen} moves ${played_uci} ${capture_uci}`);
+        const capTop = await this.go(Math.max(10, depth - 2), 1, 900);
+        if (capTop.length) afterCapture = capTop[0];
+      }
+    }
+
+    if (!best || !played) return { ok: false, id: item.id };
+    return { ok: true, id: item.id, triageRejected: false, best, second, played, afterCapture };
+  }
+
+  terminate() {
+    this.dead = true;
+    for (const w of this.waiters.splice(0)) w.resolve('');
+    try { this.worker.terminate(); } catch (_) {}
+    if (this.revokeFn) {
+      try { this.revokeFn(); } catch (_) {}
+    }
+  }
+}
+
+async function createWorkerFromSource(source, hashMb = 16) {
+  let worker = null;
+  let revokeFn = null;
+  if (source.type === 'same-origin') {
+    worker = new Worker(source.jsUrl);
+  } else if (source.type === 'cdn-wasm') {
+    const code = `
+      self.Module = {
+        locateFile: function(path) {
+          if (path.endsWith('.wasm')) return ${JSON.stringify(source.wasmUrl)};
+          return ${JSON.stringify(source.baseUrl)} + path;
+        }
+      };
+      importScripts(${JSON.stringify(source.jsUrl)});
+    `;
+    const blob = new Blob([code], { type: 'application/javascript' });
+    const blobUrl = URL.createObjectURL(blob);
+    revokeFn = () => URL.revokeObjectURL(blobUrl);
+    worker = new Worker(blobUrl);
+  } else if (source.type === 'cdn-js') {
+    const code = `importScripts(${JSON.stringify(source.jsUrl)});`;
+    const blob = new Blob([code], { type: 'application/javascript' });
+    const blobUrl = URL.createObjectURL(blob);
+    revokeFn = () => URL.revokeObjectURL(blobUrl);
+    worker = new Worker(blobUrl);
+  }
+
+  const sf = new BrowserStockfishWorker(worker, revokeFn);
+  await sf.init(hashMb);
+  return sf;
+}
+
+async function initEngine() {
+  const pill = $('engineStatusPill');
+  const pillText = $('engineStatusText');
+
+  const isLocalHost = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+  if (isLocalHost && location.protocol.startsWith('http')) {
+    try {
+      const res = await fetch('/api/status');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok) {
+          activeBackend = 'local';
+          backendLabel = `${data.engine || 'Stockfish'} (${data.workers || 2}x Local)`;
+          pill.className = 'engine-pill ready';
+          pillText.textContent = `Local Stockfish Ready`;
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
+  const sources = [
+    { type: 'same-origin', label: 'Stockfish 19 Lite', jsUrl: './engine/stockfish-19-lite-single.js' },
+    { type: 'same-origin', label: 'Stockfish WASM', jsUrl: './engine/stockfish.js' },
+    {
+      type: 'cdn-wasm',
+      label: 'Stockfish 19 Lite WASM',
+      baseUrl: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/',
+      jsUrl: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.js',
+      wasmUrl: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-lite-single.wasm'
+    },
+    {
+      type: 'cdn-js',
+      label: 'Stockfish.js',
+      jsUrl: 'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js'
+    }
+  ];
+
+  for (const src of sources) {
+    if (src.type === 'same-origin') {
+      if (location.protocol === 'file:') continue;
+      try {
+        const probe = await fetch(src.jsUrl, { method: 'HEAD' });
+        if (!probe.ok) continue;
+      } catch (_) { continue; }
+    }
+    activeWasmSource = src;
+    activeBackend = 'wasm';
+    backendLabel = src.label;
+    pill.className = 'engine-pill ready';
+    pillText.textContent = `Stockfish Ready (25x Parallel)`;
+    return;
+  }
+
+  activeBackend = 'v7';
+  backendLabel = 'V7 Instant (JS)';
+  $('engineModeSelect').value = 'v7';
+  pill.className = 'engine-pill warn';
+  pillText.textContent = 'V7 Instant Mode';
+}
+
+// ================= CHESS ENGINE & MOVE PARSER =================
+class KChess {
+  constructor(fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1') {
+    this.load(fen);
+  }
+  load(fen) {
+    const parts = String(fen || '').trim().split(/\s+/);
+    const rows = (parts[0] || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR').split('/');
+    this.board = Array.from({ length: 8 }, () => Array(8).fill(null));
+    for (let r = 0; r < 8; r++) {
+      let c = 0;
+      for (const ch of (rows[r] || '')) {
+        if (/[1-8]/.test(ch)) c += Number(ch);
+        else if (c < 8) {
+          this.board[r][c] = { color: ch === ch.toUpperCase() ? 'w' : 'b', type: ch.toLowerCase() };
+          c++;
+        }
+      }
+    }
+    this.turn = parts[1] === 'b' ? 'b' : 'w';
+    this.castling = parts[2] || '-';
+    this.ep = parts[3] && parts[3] !== '-' ? parts[3] : null;
+  }
+  clone() {
+    const c = new KChess();
+    c.board = this.board.map(row => row.map(cell => (cell ? { ...cell } : null)));
+    c.turn = this.turn; c.castling = this.castling; c.ep = this.ep;
+    return c;
+  }
+  fen() {
+    const rows = [];
+    for (let r = 0; r < 8; r++) {
+      let empty = 0, s = '';
+      for (let c = 0; c < 8; c++) {
+        const cell = this.board[r][c];
+        if (!cell) empty++;
+        else { if (empty > 0) { s += empty; empty = 0; } s += cell.color === 'w' ? cell.type.toUpperCase() : cell.type; }
+      }
+      if (empty > 0) s += empty;
+      rows.push(s);
+    }
+    return `${rows.join('/')} ${this.turn} ${this.castling || '-'} ${this.ep || '-'} 0 1`;
+  }
+  static sqToRC(sq) {
+    const c = FILES.indexOf(sq[0]), r = 8 - Number(sq[1]);
+    return (r >= 0 && r < 8 && c >= 0 && c < 8) ? { r, c } : null;
+  }
+  static rcToSq(r, c) { return FILES[c] + (8 - r); }
+  inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+  findKing(color) {
+    for (let r = 0; r < 8; r++)
+      for (let c = 0; c < 8; c++) {
+        const p = this.board[r][c];
+        if (p && p.color === color && p.type === 'k') return { r, c };
+      }
+    return null;
+  }
+  isSquareAttacked(tr, tc, byColor) {
+    const pDir = byColor === 'w' ? 1 : -1;
+    for (const dc of [-1, 1]) {
+      const pr = tr + pDir, pc = tc + dc;
+      if (this.inBounds(pr, pc)) {
+        const cell = this.board[pr][pc];
+        if (cell && cell.color === byColor && cell.type === 'p') return true;
+      }
+    }
+    for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+      const nr = tr + dr, nc = tc + dc;
+      if (this.inBounds(nr, nc)) {
+        const cell = this.board[nr][nc];
+        if (cell && cell.color === byColor && cell.type === 'n') return true;
+      }
+    }
+    for (let dr = -1; dr <= 1; dr++)
+      for (let dc = -1; dc <= 1; dc++) {
+        if (!dr && !dc) continue;
+        const kr = tr + dr, kc = tc + dc;
+        if (this.inBounds(kr, kc)) {
+          const cell = this.board[kr][kc];
+          if (cell && cell.color === byColor && cell.type === 'k') return true;
+        }
+      }
+    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+      let nr = tr + dr, nc = tc + dc;
+      while (this.inBounds(nr, nc)) {
+        const cell = this.board[nr][nc];
+        if (cell) { if (cell.color === byColor && (cell.type === 'r' || cell.type === 'q')) return true; break; }
+        nr += dr; nc += dc;
+      }
+    }
+    for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) {
+      let nr = tr + dr, nc = tc + dc;
+      while (this.inBounds(nr, nc)) {
+        const cell = this.board[nr][nc];
+        if (cell) { if (cell.color === byColor && (cell.type === 'b' || cell.type === 'q')) return true; break; }
+        nr += dr; nc += dc;
+      }
+    }
+    return false;
+  }
+  inCheck(color = this.turn) {
+    const k = this.findKing(color);
+    return k ? this.isSquareAttacked(k.r, k.c, color === 'w' ? 'b' : 'w') : false;
+  }
+  moves(legalOnly = true) {
+    const color = this.turn, opp = color === 'w' ? 'b' : 'w', raw = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const piece = this.board[r][c];
+        if (!piece || piece.color !== color) continue;
+        const fromSq = KChess.rcToSq(r, c);
+        if (piece.type === 'p') {
+          const dir = color === 'w' ? -1 : 1, startRow = color === 'w' ? 6 : 1, promoRow = color === 'w' ? 0 : 7;
+          const r1 = r + dir;
+          if (this.inBounds(r1, c) && !this.board[r1][c]) {
+            const toSq = KChess.rcToSq(r1, c);
+            if (r1 === promoRow) for (const pr of ['q','r','b','n']) raw.push({ from: fromSq, to: toSq, piece: 'p', color, promotion: pr });
+            else raw.push({ from: fromSq, to: toSq, piece: 'p', color });
+            const r2 = r + dir * 2;
+            if (r === startRow && this.inBounds(r2, c) && !this.board[r2][c])
+              raw.push({ from: fromSq, to: KChess.rcToSq(r2, c), piece: 'p', color, doublePush: true });
+          }
+          for (const dc of [-1, 1]) {
+            const nc = c + dc;
+            if (!this.inBounds(r1, nc)) continue;
+            const toSq = KChess.rcToSq(r1, nc), target = this.board[r1][nc];
+            if (target && target.color === opp) {
+              if (r1 === promoRow) for (const pr of ['q','r','b','n']) raw.push({ from: fromSq, to: toSq, piece: 'p', color, captured: target.type, promotion: pr });
+              else raw.push({ from: fromSq, to: toSq, piece: 'p', color, captured: target.type });
+            } else if (this.ep === toSq) {
+              raw.push({ from: fromSq, to: toSq, piece: 'p', color, captured: 'p', isEp: true });
+            }
+          }
+        } else if (piece.type === 'n') {
+          for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
+            const nr = r + dr, nc = c + dc;
+            if (!this.inBounds(nr, nc)) continue;
+            const target = this.board[nr][nc];
+            if (!target || target.color === opp) raw.push({ from: fromSq, to: KChess.rcToSq(nr, nc), piece: 'n', color, captured: target ? target.type : undefined });
+          }
+        } else if (piece.type === 'k') {
+          for (let dr = -1; dr <= 1; dr++)
+            for (let dc = -1; dc <= 1; dc++) {
+              if (!dr && !dc) continue;
+              const nr = r + dr, nc = c + dc;
+              if (!this.inBounds(nr, nc)) continue;
+              const target = this.board[nr][nc];
+              if (!target || target.color === opp) raw.push({ from: fromSq, to: KChess.rcToSq(nr, nc), piece: 'k', color, captured: target ? target.type : undefined });
+            }
+          if (color === 'w' && r === 7 && c === 4 && !this.isSquareAttacked(7, 4, 'b')) {
+            if (this.castling.includes('K') && !this.board[7][5] && !this.board[7][6] && !this.isSquareAttacked(7, 5, 'b') && !this.isSquareAttacked(7, 6, 'b'))
+              raw.push({ from: 'e1', to: 'g1', piece: 'k', color: 'w', castle: 'K' });
+            if (this.castling.includes('Q') && !this.board[7][3] && !this.board[7][2] && !this.board[7][1] && !this.isSquareAttacked(7, 3, 'b') && !this.isSquareAttacked(7, 2, 'b'))
+              raw.push({ from: 'e1', to: 'c1', piece: 'k', color: 'w', castle: 'Q' });
+          } else if (color === 'b' && r === 0 && c === 4 && !this.isSquareAttacked(0, 4, 'w')) {
+            if (this.castling.includes('k') && !this.board[0][5] && !this.board[0][6] && !this.isSquareAttacked(0, 5, 'w') && !this.isSquareAttacked(0, 6, 'w'))
+              raw.push({ from: 'e8', to: 'g8', piece: 'k', color: 'b', castle: 'k' });
+            if (this.castling.includes('q') && !this.board[0][3] && !this.board[0][2] && !this.board[0][1] && !this.isSquareAttacked(0, 3, 'w') && !this.isSquareAttacked(0, 2, 'w'))
+              raw.push({ from: 'e8', to: 'c8', piece: 'k', color: 'b', castle: 'q' });
+          }
+        } else {
+          const dirs = [];
+          if (piece.type === 'b' || piece.type === 'q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+          if (piece.type === 'r' || piece.type === 'q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+          for (const [dr, dc] of dirs) {
+            let nr = r + dr, nc = c + dc;
+            while (this.inBounds(nr, nc)) {
+              const target = this.board[nr][nc];
+              if (!target) raw.push({ from: fromSq, to: KChess.rcToSq(nr, nc), piece: piece.type, color });
+              else { if (target.color === opp) raw.push({ from: fromSq, to: KChess.rcToSq(nr, nc), piece: piece.type, color, captured: target.type }); break; }
+              nr += dr; nc += dc;
+            }
+          }
+        }
+      }
+    }
+    if (!legalOnly) return raw;
+    const legal = [];
+    for (const m of raw) {
+      const next = this.clone();
+      next.applyRawMove(m);
+      if (!next.inCheck(color)) legal.push(m);
+    }
+    return legal;
+  }
+  applyRawMove(m) {
+    const f = KChess.sqToRC(m.from), t = KChess.sqToRC(m.to), piece = this.board[f.r][f.c];
+    this.board[f.r][f.c] = null;
+    if (m.isEp) this.board[piece.color === 'w' ? t.r + 1 : t.r - 1][t.c] = null;
+    this.board[t.r][t.c] = { color: piece.color, type: m.promotion || piece.type };
+    if (m.castle === 'K') { this.board[7][5] = this.board[7][7]; this.board[7][7] = null; }
+    if (m.castle === 'Q') { this.board[7][3] = this.board[7][0]; this.board[7][0] = null; }
+    if (m.castle === 'k') { this.board[0][5] = this.board[0][7]; this.board[0][7] = null; }
+    if (m.castle === 'q') { this.board[0][3] = this.board[0][0]; this.board[0][0] = null; }
+    if (piece.type === 'k') this.castling = this.castling.replace(piece.color === 'w' ? /[KQ]/g : /[kq]/g, '');
+    if (m.from === 'h1' || m.to === 'h1') this.castling = this.castling.replace('K', '');
+    if (m.from === 'a1' || m.to === 'a1') this.castling = this.castling.replace('Q', '');
+    if (m.from === 'h8' || m.to === 'h8') this.castling = this.castling.replace('k', '');
+    if (m.from === 'a8' || m.to === 'a8') this.castling = this.castling.replace('q', '');
+    if (!this.castling) this.castling = '-';
+    this.ep = m.doublePush ? KChess.rcToSq(piece.color === 'w' ? f.r - 1 : f.r + 1, f.c) : null;
+    this.turn = this.turn === 'w' ? 'b' : 'w';
+  }
+  parseSan(sanStr) {
+    const cleaned = sanStr.replace(/[+#!?]+$/g, '').trim(), legal = this.moves(true);
+    if (cleaned === 'O-O' || cleaned === '0-0') return legal.find(m => m.castle === 'K' || m.castle === 'k') || null;
+    if (cleaned === 'O-O-O' || cleaned === '0-0-0') return legal.find(m => m.castle === 'Q' || m.castle === 'q') || null;
+    let promo = null, body = cleaned;
+    const promoMatch = body.match(/=([QRBN])$/i);
+    if (promoMatch) { promo = promoMatch[1].toLowerCase(); body = body.slice(0, -2); }
+    let pieceType = 'p';
+    if (/^[KQRBN]/.test(body)) { pieceType = body[0].toLowerCase(); body = body.slice(1); }
+    body = body.replace(/x/g, '');
+    const toMatch = body.match(/([a-h][1-8])$/);
+    if (!toMatch) return null;
+    const toSq = toMatch[1], disambig = body.slice(0, -2);
+    const disFile = disambig.match(/[a-h]/)?.[0] || null, disRank = disambig.match(/[1-8]/)?.[0] || null;
+    return legal.find(m => m.piece === pieceType && m.to === toSq && (!promo || m.promotion === promo) && (!disFile || m.from[0] === disFile) && (!disRank || m.from[1] === disRank)) || null;
+  }
+  parsePgnMoves(pgn) {
+    if (!pgn) return [];
+    const tokens = pgn.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/\([^)]*\)/g, ' ').split(/\s+/).filter(Boolean);
+    const moves = [];
+    for (const tok of tokens) {
+      if (/^\d+\.+$/.test(tok) || /^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)) continue;
+      const m = this.parseSan(tok);
+      if (m) { moves.push({ ...m, san: tok.replace(/[+#!?]+$/g, '') }); this.applyRawMove(m); }
+    }
+    return moves;
+  }
+}
+
+function setProgress(pct, label = null) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  $('progressBar').style.width = clamped + '%';
+  $('statusPct').textContent = label !== null ? label : (clamped + '%');
+}
+
+function setStatus(html, spinning = false, pct = null, pctLabel = null) {
+  $('progressCard').classList.add('visible');
+  $('status').innerHTML = (spinning ? '<span class="loader"></span> ' : '') + html;
+  if (pct !== null) setProgress(pct, pctLabel);
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function cpToExpectedPoints(entry) {
+  if (!entry) return 0.5;
+  if (entry.isMate) return (entry.mateIn || entry.cp) > 0 ? 1.0 : 0.0;
+  const clamped = Math.max(-1200, Math.min(1200, entry.cp || 0));
+  return 1 / (1 + Math.exp(-0.00368208 * clamped));
+}
+
+function formatEval(entry) {
+  if (!entry) return '0.00';
+  if (entry.isMate) {
+    const m = entry.mateIn || 1;
+    return m > 0 ? `#${m}` : `-#${Math.abs(m)}`;
+  }
+  const val = (entry.cp || 0) / 100;
+  return `${val >= 0 ? '+' : ''}${val.toFixed(2)}`;
+}
+
+// Restored v12.3 Elo-adaptive Expected Points config
+function getThresholdConfig(playerRating, strictness) {
+  const rating = Math.max(200, Math.min(2800, Number(playerRating) || 800));
+  const t = Math.max(0, Math.min(1, (rating - 400) / 1600));
+  const lerp = (lowElo, highElo) => lowElo + (highElo - lowElo) * t;
+  const tierLabel = rating < 700 ? 'Beginner (<700)' : rating < 1100 ? 'Club-Dev (700–1099)' : rating < 1500 ? 'Intermediate (1100–1499)' : rating < 2000 ? 'Advanced (1500–1999)' : 'Master (2000+)';
+
+  let maxEpLoss = lerp(0.030, 0.014);
+  let minFinalEp = lerp(0.51, 0.56);
+  let minPlayedCp = Math.round(lerp(-50, -20));
+  let maxSecondEp = lerp(0.955, 0.82);
+  let minUniquenessEp = lerp(0.018, 0.042);
+  let maxMatBal = Math.round(lerp(8, 5));
+
+  if (strictness === 'generous') {
+    maxEpLoss += 0.012; minFinalEp -= 0.02; minPlayedCp -= 15;
+    maxSecondEp = Math.min(0.96, maxSecondEp + 0.02);
+    minUniquenessEp = Math.max(0.01, minUniquenessEp - 0.005);
+    maxMatBal += 1;
+  } else if (strictness === 'strict') {
+    maxEpLoss *= 0.65; minFinalEp += 0.04; minPlayedCp = Math.max(minPlayedCp, -10);
+    maxSecondEp = Math.max(0.76, maxSecondEp - 0.06);
+    minUniquenessEp += 0.02; maxMatBal = Math.max(3, maxMatBal - 2);
+  }
+  return { rating, tierLabel, maxEpLoss, minFinalEp, minPlayedCp, maxSecondEp, minUniquenessEp, maxMatBal };
+}
+
+function getMaterialBalance(kchess, color) {
+  let mine = 0, opp = 0;
+  for (let r = 0; r < 8; r++)
+    for (let c = 0; c < 8; c++) {
+      const p = kchess.board[r][c];
+      if (!p) continue;
+      const v = PIECE_VAL[p.type] || 0;
+      if (p.color === color) mine += v; else opp += v;
+    }
+  return mine - opp;
+}
+
+function staticExchangeNetLoss(afterBoard, sq, initialCapturedVal) {
+  const sim = afterBoard.clone(), moverColor = sim.turn === 'w' ? 'b' : 'w';
+  let balance = initialCapturedVal, gainList = [balance];
+  for (let depth = 0; depth < 12; depth++) {
+    const side = sim.turn, captures = sim.moves(true).filter(m => m.to === sq && m.captured);
+    if (!captures.length) break;
+    captures.sort((a, b) => (a.piece === 'k' ? 100 : (PIECE_VAL[a.piece] || 0)) - (b.piece === 'k' ? 100 : (PIECE_VAL[b.piece] || 0)));
+    const chosen = captures[0], victimVal = PIECE_VAL[chosen.captured] || 0;
+    sim.applyRawMove(chosen);
+    balance += (side === moverColor ? victimVal : -victimVal);
+    gainList.push(balance);
+  }
+  for (let i = gainList.length - 2; i >= 0; i--)
+    gainList[i] = (i % 2 === 0) ? Math.min(gainList[i], gainList[i + 1]) : Math.max(gainList[i], gainList[i + 1]);
+  return -gainList[0];
+}
+
+// Restored v12.1 clean sacrifice detector (blocks check escapes & winning captures, requires net sac >= 2)
+function detectSacrificeCandidate(kchessBefore, moveObj) {
+  const movedVal = PIECE_VAL[moveObj.piece] || 0;
+  const capturedVal = moveObj.captured ? (PIECE_VAL[moveObj.captured] || 0) : 0;
+  const moverColor = moveObj.color, oppColor = moverColor === 'w' ? 'b' : 'w';
+  const wasInCheck = kchessBefore.inCheck(moverColor);
+  const targetRC = KChess.sqToRC(moveObj.to);
+  const capturingAdvPawn = moveObj.captured === 'p' && targetRC && ((oppColor === 'w' && targetRC.r === 1) || (oppColor === 'b' && targetRC.r === 6));
+
+  const after = kchessBefore.clone();
+  after.applyRawMove(moveObj);
+  const oppReplies = after.moves(true);
+
+  if (movedVal >= 3) {
+    const capturesOnDest = oppReplies.filter(r => r.to === moveObj.to && r.captured);
+    if (capturesOnDest.length > 0) {
+      capturesOnDest.sort((a, b) => (a.piece === 'k' ? 100 : (PIECE_VAL[a.piece] || 0)) - (b.piece === 'k' ? 100 : (PIECE_VAL[b.piece] || 0)));
+      const seeLoss = staticExchangeNetLoss(after, moveObj.to, capturedVal);
+      if (seeLoss >= 2 && (!capturingAdvPawn || seeLoss >= 3)) {
+        const cap = capturesOnDest[0];
+        return {
+          isSac: true, seeLoss, captureMove: cap,
+          captureUci: cap.from + cap.to + (cap.promotion || ''),
+          type: seeLoss === 2 ? 'Exchange Sacrifice' : 'Piece Sacrifice',
+          reason: `Sacrificed ${pieceName(moveObj.piece)} on ${moveObj.to} (${moveObj.san}, -${seeLoss} SEE)`
+        };
+      }
+    }
+  }
+
+  if (!wasInCheck) {
+    const hangingElsewhere = oppReplies.filter(r => r.captured && (PIECE_VAL[r.captured] || 0) >= 3 && r.to !== moveObj.to);
+    const checkedSquares = new Set();
+    for (const threat of hangingElsewhere) {
+      if (checkedSquares.has(threat.to)) continue;
+      checkedSquares.add(threat.to);
+      const netSac = staticExchangeNetLoss(after, threat.to, 0) - capturedVal;
+      if (netSac >= 2) {
+        return {
+          isSac: true, seeLoss: netSac, captureMove: threat,
+          captureUci: threat.from + threat.to + (threat.promotion || ''),
+          type: 'Hidden / Counter-Sac',
+          reason: `Offered ${pieceName(threat.captured)} on ${threat.to} (net -${netSac} SEE) via ${moveObj.san}`
+        };
+      }
+    }
+  }
+  return { isSac: false };
+}
+
+// Restored v13 tactical engine helpers
+function staticPositionScore(kchess, perspectiveColor) {
+  let score = 0;
+  for (let r = 0; r < 8; r++)
+    for (let c = 0; c < 8; c++) {
+      const p = kchess.board[r][c];
+      if (!p) continue;
+      const center = (3.5 - Math.abs(3.5 - r)) * 4 + (3.5 - Math.abs(3.5 - c)) * 4;
+      const v = (PIECE_VAL[p.type] || 0) * 100 + center;
+      score += p.color === perspectiveColor ? v : -v;
+    }
+  return score;
+}
+
+function verifySacrificePayoffV7(kchessBefore, moveObj, sacInfo) {
+  const myColor = moveObj.color, afterSac = kchessBefore.clone();
+  afterSac.applyRawMove(moveObj);
+  if (afterSac.inCheck(afterSac.turn) && afterSac.moves(true).length === 0) return { ok: true, score: 9800, isMate: true, forcesMate: true };
+  if (!sacInfo.captureMove) {
+    const postScore = staticPositionScore(afterSac, myColor);
+    return { ok: postScore >= 20, score: postScore, isMate: false, forcesMate: false };
+  }
+  const afterOppCapture = afterSac.clone();
+  afterOppCapture.applyRawMove(sacInfo.captureMove);
+  if (afterOppCapture.inCheck(afterOppCapture.turn) && afterOppCapture.moves(true).length === 0) return { ok: false, score: -9800, isMate: false, forcesMate: false };
+
+  const rankedReplies = afterOppCapture.moves(true).map(rm => {
+    const t = afterOppCapture.clone(); t.applyRawMove(rm);
+    return { rm, capScore: (rm.captured ? (PIECE_VAL[rm.captured] || 0) * 100 : 0) + (t.inCheck(t.turn) ? 85 : 0), t };
+  }).sort((a, b) => b.capScore - a.capScore).slice(0, 12);
+
+  let bestReplyScore = -9900;
+  for (const entry of rankedReplies) {
+    const oppCounter = entry.t.moves(true);
+    if (oppCounter.length === 0) {
+      if (entry.t.inCheck(entry.t.turn)) return { ok: true, score: 9700, isMate: true, forcesMate: true };
+      if (0 > bestReplyScore) bestReplyScore = 0;
+      continue;
+    }
+    let allLeadToMate = oppCounter.length <= 4;
+    if (allLeadToMate) {
+      for (const oc of oppCounter) {
+        const esc = entry.t.clone(); esc.applyRawMove(oc);
+        if (!esc.moves(true).some(fu => { const fin = esc.clone(); fin.applyRawMove(fu); return fin.inCheck(fin.turn) && fin.moves(true).length === 0; })) {
+          allLeadToMate = false; break;
+        }
+      }
+      if (allLeadToMate) return { ok: true, score: 9500, isMate: true, forcesMate: true };
+    }
+    let worst = staticPositionScore(entry.t, myColor), maxOppGain = 0;
+    for (const oc of oppCounter.filter(m => m.captured).slice(0, 6)) {
+      const g = (PIECE_VAL[oc.captured] || 0) * 100;
+      if (g > maxOppGain) maxOppGain = g;
+    }
+    worst -= Math.round(maxOppGain * 0.7);
+    if (worst > bestReplyScore) bestReplyScore = worst;
+  }
+  return { ok: bestReplyScore >= 15, score: bestReplyScore, isMate: false, forcesMate: false };
+}
+
+function evaluateAlternativesV7(kchessBefore, playedMoveObj, playedOutcome) {
+  const myColor = kchessBefore.turn, playedUci = playedMoveObj.from + playedMoveObj.to + (playedMoveObj.promotion || '');
+  return kchessBefore.moves(true).map(m => {
+    const uci = m.from + m.to + (m.promotion || '');
+    if (uci === playedUci) return { move: uci, cp: playedOutcome.score, isMate: playedOutcome.isMate, mateIn: playedOutcome.isMate ? 2 : null };
+    const t = kchessBefore.clone(); t.applyRawMove(m);
+    if (t.inCheck(t.turn) && t.moves(true).length === 0) return { move: uci, cp: 9700, isMate: true, mateIn: 1 };
+    let s = staticPositionScore(t, myColor), maxCap = 0;
+    for (const r of t.moves(true)) if (r.captured) maxCap = Math.max(maxCap, (PIECE_VAL[r.captured] || 0) * 100);
+    return { move: uci, cp: s - Math.round(maxCap * 0.7), isMate: false, mateIn: null };
+  }).sort((a, b) => b.cp - a.cp).slice(0, 2);
+}
+
+// Restored v13 Stockfish classifier logic
+function classifyStockfishResult(c, sf) {
+  const cfg = c.cfg;
+  const uciPlayed = c.move.from + c.move.to + (c.move.promotion || '');
+  const epBest = cpToExpectedPoints(sf.best);
+  const epPlayed = cpToExpectedPoints(sf.played);
+  const epSecond = sf.second ? cpToExpectedPoints(sf.second) : Math.max(0, epBest - 0.15);
+  const epLoss = epBest - epPlayed;
+
+  const isForcedQuickMate = sf.played.isMate && sf.played.mateIn > 0 && sf.played.mateIn <= 6;
+  const afterCapIsQuickMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 3);
+  const isMatingSac = isForcedQuickMate || afterCapIsQuickMate;
+  const isGettingMated = sf.played.isMate && (sf.played.mateIn || sf.played.cp) < 0;
+  const secondIsAlsoMate = sf.second && sf.second.isMate && sf.second.mateIn > 0;
+
+  let captureProofHolds = true;
+  let afterCapEvalText = 'n/a';
+  if (sf.afterCapture) {
+    afterCapEvalText = formatEval(sf.afterCapture);
+    const epAfterCap = cpToExpectedPoints(sf.afterCapture);
+    const capGetsUsMated = sf.afterCapture.isMate && (sf.afterCapture.mateIn || sf.afterCapture.cp) < 0;
+    if (capGetsUsMated || (!isMatingSac && epAfterCap < (cfg.minFinalEp - 0.03))) captureProofHolds = false;
+  }
+
+  const isNotBlunder = !isGettingMated && (isMatingSac || epLoss <= 0.032) && (isMatingSac || (sf.played.cp ?? -999) >= cfg.minPlayedCp);
+  const isTopMove = sf.best.move === uciPlayed;
+  const isSecondMove = !!(sf.second && sf.second.move === uciPlayed);
+  const isTopOrNearlyBest = isTopMove || epLoss <= cfg.maxEpLoss;
+  const notBadAfter = epPlayed >= cfg.minFinalEp;
+  const notAlreadyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
+  const isUniquelyStrong = (isMatingSac && !secondIsAlsoMate)
+    || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp)
+    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.75);
+
+  const missedReasons = [];
+  if (!isNotBlunder) missedReasons.push('blunder_floor');
+  if (!captureProofHolds) missedReasons.push('capture_refuted');
+  if (!isTopOrNearlyBest) missedReasons.push(`ep_loss(${(epLoss * 100).toFixed(1)}%)`);
+  if (!notBadAfter) missedReasons.push(`low_ep(${(epPlayed * 100).toFixed(1)}%)`);
+  if (!notAlreadyWon) missedReasons.push(`2nd_already_won(${(epSecond * 100).toFixed(1)}%)`);
+  if (!isUniquelyStrong) missedReasons.push(`not_unique(${((epPlayed - epSecond) * 100).toFixed(1)}%)`);
+
+  const item = {
+    _id: c.id,
+    moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
+    fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
+    date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(sf.played),
+    bestEvalText: formatEval(sf.best), secondEvalText: formatEval(sf.second), afterCapEvalText,
+    reason: isForcedQuickMate ? `${c.sac.reason} — forces mate in ${sf.played.mateIn}` : afterCapIsQuickMate ? `${c.sac.reason} — taking it allows mate in ${sf.afterCapture.mateIn}` : c.sac.reason,
+    sacType: c.sac.type, bestUci: sf.best.move, playedUci: uciPlayed,
+    myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
+    missedReason: missedReasons.join(', ')
+  };
+
+  if (missedReasons.length === 0) return { kind: 'brilliant', item };
+  if (isNotBlunder && captureProofHolds && epLoss <= cfg.maxEpLoss + 0.025) return { kind: 'nearmiss', item };
+  return { kind: 'reject', item };
+}
+
+function pieceName(p) { return { p:'pawn', n:'knight', b:'bishop', r:'rook', q:'queen', k:'king' }[p] || 'piece'; }
+
+function renderVectorPiece(color, type, x, y, size) {
+  const isW = color === 'w', fill = isW ? '#ffffff' : '#312e2b', stroke = isW ? '#1f1e1c' : '#11100f', detail = isW ? '#1f1e1c' : '#e6e3de', s = size / 45;
+  let shapes = '';
+  if (type === 'p') shapes = `<path d="M 22.5,9 C 19.5,9 17.5,11.2 17.5,14 C 17.5,15.8 18.4,17.4 19.8,18.2 C 17.4,19.3 15.8,21.8 15.8,24.7 C 15.8,26.6 16.6,28.3 17.9,29.5 C 14.2,31.1 11.5,35.2 11.5,39.5 L 33.5,39.5 C 33.5,35.2 30.8,31.1 27.1,29.5 C 28.4,28.3 29.2,26.6 29.2,24.7 C 29.2,21.8 27.6,19.3 25.2,18.2 C 26.6,17.4 27.5,15.8 27.5,14 C 27.5,11.2 25.5,9 22.5,9 z" />`;
+  else if (type === 'r') shapes = `<path d="M 9,39 L 36,39 L 36,36 L 9,36 L 9,39 z M 12,36 L 12,32 L 33,32 L 33,36 L 12,36 z M 11,14 L 11,9 L 15,9 L 15,11 L 20,11 L 20,9 L 25,9 L 25,11 L 30,11 L 30,9 L 34,9 L 34,14 L 31,17 L 31,29.5 L 33,32 L 12,32 L 14,29.5 L 14,17 L 11,14 z" /><path d="M 14,17 L 31,17 M 14,29.5 L 31,29.5" fill="none" stroke="${detail}" stroke-width="1.4" />`;
+  else if (type === 'n') shapes = `<path d="M 22,10 C 32.5,11 38.5,18 38,39 L 15,39 C 15,30 25,32.5 23,18 C 21.5,20.5 18.5,22 15,23 C 12.5,23.5 11.5,21.5 12,19.5 C 12.8,16.5 16.5,13 20,11.5 L 18.5,8.5 L 22,10 z" /><circle cx="17.5" cy="15.5" r="1.3" fill="${detail}" stroke="none" /><path d="M 15,36 L 37.5,36" fill="none" stroke="${detail}" stroke-width="1.4" />`;
+  else if (type === 'b') shapes = `<path d="M 9,36 C 12.4,35 19.1,36.4 22.5,34 C 25.9,36.4 32.6,35 36,36 C 36,36 37.6,36.5 39,38 C 38.3,39 37.3,39 36,38.5 C 32.6,37.5 25.9,38.9 22.5,37.5 C 19.1,38.9 12.4,37.5 9,38.5 C 7.7,39 6.7,39 6,38 C 7.4,36.5 9,36 9,36 z" /><path d="M 15,32 C 17.5,34.5 27.5,34.5 30,32 C 30.5,30.5 30,30 30,30 C 30,27.5 27.5,26 27.5,26 C 33,24.5 33.5,14.5 22.5,10.5 C 11.5,14.5 12,24.5 17.5,26 C 17.5,26 15,27.5 15,30 C 15,30 14.5,30.5 15,32 z" /><circle cx="22.5" cy="7.5" r="2.3" /><path d="M 22.5,16.5 L 22.5,22.5 M 19.5,19.5 L 25.5,19.5 M 16.5,29.5 L 28.5,29.5" fill="none" stroke="${detail}" stroke-width="1.6" stroke-linecap="round" />`;
+  else if (type === 'q') shapes = `<circle cx="7.5" cy="13" r="2" /><circle cx="14.5" cy="9.5" r="2" /><circle cx="22.5" cy="8.5" r="2" /><circle cx="30.5" cy="9.5" r="2" /><circle cx="37.5" cy="13" r="2" /><path d="M 9,26 C 17.5,24.5 30,24.5 36,26 L 38.5,14.5 L 31,24 L 30.5,11.5 L 25.5,23.5 L 22.5,10.5 L 19.5,23.5 L 14.5,11.5 L 14,24 L 6.5,14.5 L 9,26 z" /><path d="M 9,26 C 9,28 10.5,28 11.5,30 C 12.5,31.5 12.5,31 12,33.5 C 10.5,34.5 10.5,36 10.5,36 C 9,37.5 11,38.5 11,38.5 C 17.5,39.5 27.5,39.5 34,38.5 C 34,38.5 35.5,37.5 34,36 C 34,36 34.5,34.5 33,33.5 C 32.5,31 32.5,31.5 33.5,30 C 34.5,28 36,28 36,26 C 27.5,24.5 17.5,24.5 9,26 z" /><path d="M 11.5,30 C 15,29 30,29 33.5,30 M 12,33.5 C 18,32.5 27,32.5 33,33.5" fill="none" stroke="${detail}" stroke-width="1.4" />`;
+  else if (type === 'k') shapes = `<path d="M 22.5,11.6 L 22.5,6 M 20,8.5 L 25,8.5" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round" /><path d="M 22.5,25 C 22.5,25 27,17.5 25.5,14.5 C 25.5,14.5 24.5,12 22.5,12 C 20.5,12 19.5,14.5 19.5,14.5 C 18,17.5 22.5,25 22.5,25" /><path d="M 11.5,37 C 17,40.5 27,40.5 32.5,37 L 32.5,30 C 32.5,30 41.5,25.5 38.5,19.5 C 34.5,13 25,16 22.5,23.5 L 22.5,27 L 22.5,23.5 C 19,16 9.5,13 6.5,19.5 C 3.5,25.5 11.5,29.5 11.5,29.5 L 11.5,37 z" /><path d="M 11.5,30 C 17,27 27,27 32.5,30 M 11.5,33.5 C 17,30.5 27,30.5 32.5,33.5 M 11.5,37 C 17,34 27,34 32.5,37" fill="none" stroke="${detail}" stroke-width="1.4" />`;
+  return `<g transform="translate(${x},${y}) scale(${s})" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round">${shapes}</g>`;
+}
+
+function renderBoardSvg(fen, fromSq, toSq, flip = false) {
+  const k = new KChess(fen), sqSize = 45, total = sqSize * 8;
+  let svg = `<svg viewBox="0 0 ${total} ${total}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">`;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const boardR = flip ? 7 - r : r, boardC = flip ? 7 - c : c;
+      const sqName = KChess.rcToSq(boardR, boardC), isLight = (boardR + boardC) % 2 === 0;
+      let fill = isLight ? '#ebecd0' : '#739552';
+      if (sqName === fromSq || sqName === toSq) fill = isLight ? '#f5f682' : '#b9ca43';
+      const x = c * sqSize, y = r * sqSize;
+      svg += `<rect x="${x}" y="${y}" width="${sqSize}" height="${sqSize}" fill="${fill}"/>`;
+      const labelColor = isLight ? '#739552' : '#ebecd0';
+      if (c === 0) svg += `<text x="${x + 3.5}" y="${y + 11.5}" font-size="9.5" font-weight="800" fill="${labelColor}" font-family="Inter,system-ui,sans-serif">${8 - boardR}</text>`;
+      if (r === 7) svg += `<text x="${x + sqSize - 8.5}" y="${y + sqSize - 3.5}" font-size="9.5" font-weight="800" fill="${labelColor}" font-family="Inter,system-ui,sans-serif">${FILES[boardC]}</text>`;
+      const piece = k.board[boardR][boardC];
+      if (piece) svg += renderVectorPiece(piece.color, piece.type, x, y, sqSize);
+      if (sqName === toSq) {
+        const bx = x + sqSize - 9, by = y + 9;
+        svg += `<circle cx="${bx}" cy="${by}" r="8.5" fill="#26c2a3" stroke="#ffffff" stroke-width="1.3"/>`;
+        svg += `<text x="${bx}" y="${by + 3.2}" font-size="9.5" font-weight="900" text-anchor="middle" fill="#ffffff" font-family="Inter,system-ui,sans-serif">!!</text>`;
+      }
+    }
+  }
+  return svg + `</svg>`;
+}
+
+function renderCards() {
+  const grid = $('brilliantGrid');
+  const list = activeTab === 'brilliants' ? foundBrilliants : nearMisses;
+  const isNear = activeTab === 'nearmiss';
+
+  $('viewBrilliantsBtn').textContent = `Brilliants (${foundBrilliants.length})`;
+  $('viewNearMissBtn').textContent = `Close Calls (${nearMisses.length})`;
+  $('viewBrilliantsBtn').classList.toggle('active', !isNear);
+  $('viewNearMissBtn').classList.toggle('active', isNear);
+
+  if (!list.length) {
+    grid.innerHTML = isNear
+      ? '<div class="empty">No close-call sacrifices recorded in this scan.</div>'
+      : `<div class="empty">No verified <strong>!!</strong> moves found yet. Check <strong>Close Calls (${nearMisses.length})</strong> or try <strong>Generous</strong> accuracy.</div>`;
+    return;
+  }
+
+  grid.innerHTML = '';
+  list.forEach((item, idx) => {
+    const card = document.createElement('article');
+    card.className = `card ${isNear ? 'near-miss' : ''}`;
+    const flip = item.playerColor === 'b';
+    let showingAfter = true;
+
+    card.innerHTML = `
+      <div class="card-head">
+        <div>
+          <div class="move-title">${escapeHtml(item.moveNumber)}. ${item.playerColor === 'b' ? '...' : ''}${escapeHtml(item.san)} <span class="badge ${isNear ? 'gold' : ''}">${isNear ? 'CLOSE CALL' : '!!'}</span></div>
+          <div class="meta">vs <strong>${escapeHtml(item.opponent)}</strong> (${escapeHtml(item.oppRating)}) · ${escapeHtml(item.date)}</div>
+        </div>
+        <div class="eval-pill">${escapeHtml(item.evalText)}</div>
+      </div>
+      <div class="board-wrap" id="board-${activeTab}-${idx}">${renderBoardSvg(item.fenAfter, item.from, item.to, flip)}</div>
+      <div class="reason">${escapeHtml(item.reason)}${isNear && item.missedReason ? `<br><small style="color:var(--gold)">Missed: ${escapeHtml(item.missedReason)}</small>` : ''}</div>
+      <div class="debug ${showAllDebug ? 'open' : ''}" id="debug-${activeTab}-${idx}">
+        Elo: ${escapeHtml(item.myRating)} (${escapeHtml(item.tierLabel)}) | AfterCap: ${escapeHtml(item.afterCapEvalText)}<br>
+        SF #1: ${escapeHtml(item.bestUci)} (${escapeHtml(item.bestEvalText)}) | Played: ${escapeHtml(item.playedUci)} (${escapeHtml(item.evalText)})<br>
+        EP: Played ${(item.epPlayed * 100).toFixed(1)}% · Best ${(item.epBest * 100).toFixed(1)}% · 2nd ${(item.epSecond * 100).toFixed(1)}%
+      </div>
+      <div class="card-actions">
+        <button type="button" id="toggle-${activeTab}-${idx}" class="active">After !!</button>
+        <button type="button" id="shareimg-${activeTab}-${idx}">Share Img</button>
+        <button type="button" id="copyfen-${activeTab}-${idx}">FEN</button>
+        <a href="${escapeHtml(item.gameUrl)}" target="_blank" rel="noopener">Game ↗</a>
+      </div>
+    `;
+
+    grid.appendChild(card);
+
+    $(`toggle-${activeTab}-${idx}`).addEventListener('click', () => {
+      showingAfter = !showingAfter;
+      const btn = $(`toggle-${activeTab}-${idx}`);
+      btn.textContent = showingAfter ? 'After !!' : 'Before Move';
+      btn.classList.toggle('active', showingAfter);
+      $(`board-${activeTab}-${idx}`).innerHTML = renderBoardSvg(
+        showingAfter ? item.fenAfter : item.fenBefore,
+        item.from, item.to, flip
+      );
+    });
+
+    $(`copyfen-${activeTab}-${idx}`).addEventListener('click', async () => {
+      await navigator.clipboard.writeText(item.fenBefore);
+      $(`copyfen-${activeTab}-${idx}`).textContent = 'Copied ✓';
+      setTimeout(() => { $(`copyfen-${activeTab}-${idx}`).textContent = 'FEN'; }, 1200);
+    });
+
+    $(`shareimg-${activeTab}-${idx}`).addEventListener('click', async () => {
+      const btn = $(`shareimg-${activeTab}-${idx}`);
+      btn.textContent = 'Rendering…';
+      try {
+        await generateAndOpenMoveCard(item);
+      } finally {
+        btn.textContent = 'Share Img';
+      }
+    });
+  });
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+  if (!res.ok) throw new Error(res.status === 404 ? 'Username not found on Chess.com.' : `Chess.com API error (${res.status}).`);
+  return res.json();
+}
+
+// Each game slice reviews its own games AND evaluates sacrifices in parallel with its own worker
+async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useStockfish, baseDepth, hashMb, onProgressTick) {
+  let worker = null;
+  let sliceMoves = 0;
+  let sliceTriageCut = 0;
+  let sliceDeepChecked = 0;
+  const sliceBrilliants = [];
+  const sliceNearMisses = [];
+
+  try {
+    for (const { game, gameIndex } of sliceItems) {
+      if (abortScan) break;
+      const isWhite = (game.white?.username || '').toLowerCase() === cleanUser;
+      const myColor = isWhite ? 'w' : 'b';
+      const myRating = isWhite ? (game.white?.rating || 800) : (game.black?.rating || 800);
+      const opponent = isWhite ? (game.black?.username || 'Opponent') : (game.white?.username || 'Opponent');
+      const oppRating = isWhite ? (game.black?.rating || '?') : (game.white?.rating || '?');
+      const dateStr = game.end_time ? new Date(game.end_time * 1000).toLocaleDateString() : '';
+      const cfg = getThresholdConfig(myRating, strictness);
+
+      const parser = new KChess();
+      const history = parser.parsePgnMoves(game.pgn);
+      if (!history.length) {
+        onProgressTick(1, 0, 0, 0, [], []);
+        continue;
+      }
+
+      const board = new KChess();
+      for (let ply = 0; ply < history.length; ply++) {
+        if (abortScan) break;
+        const move = history[ply];
+        const fenBefore = board.fen();
+        if (move.color === myColor) {
+          sliceMoves++;
+          if (ply >= 8 && getMaterialBalance(board, myColor) <= cfg.maxMatBal) {
+            const sac = detectSacrificeCandidate(board, move);
+            if (sac.isSac) {
+              const v7Payoff = verifySacrificePayoffV7(board, move, sac);
+              const afterBoard = board.clone();
+              afterBoard.applyRawMove(move);
+              const c = {
+                id: gameIndex * 1000 + ply,
+                gameUrl: game.url || 'https://www.chess.com',
+                opponent, oppRating, myRating, dateStr, myColor,
+                moveNumber: Math.floor(ply / 2) + 1,
+                move, fenBefore, fenAfter: afterBoard.fen(),
+                sac, v7Payoff, cfg
+              };
+
+              if (!useStockfish) {
+                if (!v7Payoff.ok) {
+                  sliceTriageCut++;
+                } else {
+                  sliceDeepChecked++;
+                  const topMoves = evaluateAlternativesV7(board, move, v7Payoff);
+                  const uciPlayed = move.from + move.to + (move.promotion || '');
+                  const best = topMoves[0], second = topMoves[1];
+                  if (best) {
+                    const playedObj = { move: uciPlayed, cp: v7Payoff.score, isMate: v7Payoff.isMate, mateIn: v7Payoff.isMate ? 2 : null };
+                    const epBest = cpToExpectedPoints(best), epPlayed = cpToExpectedPoints(playedObj);
+                    const epSecond = second ? cpToExpectedPoints(second) : Math.max(0, epBest - 0.12);
+                    const epLoss = epBest - epPlayed;
+                    const isTopMove = best.move === uciPlayed, isSecondMove = !!(second && second.move === uciPlayed);
+                    const missed = [];
+                    if (!(isTopMove || epLoss <= cfg.maxEpLoss)) missed.push(`ep_loss(${(epLoss*100).toFixed(1)}%)`);
+                    if (epPlayed < cfg.minFinalEp) missed.push(`low_ep(${(epPlayed*100).toFixed(1)}%)`);
+                    if (!(v7Payoff.forcesMate || epSecond <= cfg.maxSecondEp)) missed.push(`2nd_already_won(${(epSecond*100).toFixed(1)}%)`);
+                    if (!(v7Payoff.forcesMate || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp) || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.75))) missed.push('not_unique');
+
+                    const item = {
+                      _id: c.id,
+                      moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
+                      fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
+                      date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(playedObj),
+                      bestEvalText: formatEval(best), secondEvalText: formatEval(second),
+                      afterCapEvalText: v7Payoff.forcesMate ? '#M (V7)' : formatEval(playedObj),
+                      reason: v7Payoff.forcesMate ? `${c.sac.reason} — V7 mating net` : c.sac.reason,
+                      sacType: c.sac.type + ' [V7]', bestUci: best.move, playedUci: uciPlayed,
+                      myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
+                      missedReason: missed.join(', ')
+                    };
+                    if (missed.length === 0) sliceBrilliants.push(item);
+                    else if (epLoss <= cfg.maxEpLoss + 0.025) sliceNearMisses.push(item);
+                  }
+                }
+              } else {
+                if (!worker && activeBackend === 'wasm' && activeWasmSource) {
+                  worker = await createWorkerFromSource(activeWasmSource, hashMb);
+                }
+                if (activeBackend === 'local') {
+                  const res = await fetch('/api/eval_batch', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      items: [{
+                        id: c.id, fen: c.fenBefore,
+                        played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+                        capture_uci: c.sac.captureUci || null, depth: baseDepth,
+                        min_cp: cfg.minPlayedCp, skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
+                      }]
+                    })
+                  });
+                  const data = await res.json();
+                  const sf = data.results?.[0];
+                  if (sf && sf.ok) {
+                    if (sf.triageRejected) sliceTriageCut++;
+                    else {
+                      sliceDeepChecked++;
+                      if (sf.best && sf.played) {
+                        const out = classifyStockfishResult(c, sf);
+                        if (out.kind === 'brilliant') sliceBrilliants.push(out.item);
+                        else if (out.kind === 'nearmiss') sliceNearMisses.push(out.item);
+                      }
+                    }
+                  }
+                } else if (worker) {
+                  const sf = await worker.evaluateCandidate({
+                    id: c.id, fen: c.fenBefore,
+                    played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+                    capture_uci: c.sac.captureUci || null,
+                    depth: baseDepth, cfg,
+                    skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
+                  });
+                  if (sf && sf.ok) {
+                    if (sf.triageRejected) sliceTriageCut++;
+                    else {
+                      sliceDeepChecked++;
+                      if (sf.best && sf.played) {
+                        const out = classifyStockfishResult(c, sf);
+                        if (out.kind === 'brilliant') sliceBrilliants.push(out.item);
+                        else if (out.kind === 'nearmiss') sliceNearMisses.push(out.item);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        board.applyRawMove(move);
+      }
+
+      onProgressTick(1, sliceMoves, sliceTriageCut, sliceDeepChecked, sliceBrilliants, sliceNearMisses);
+    }
+  } finally {
+    if (worker) worker.terminate();
+  }
+}
+
+async function scanUserGames(username, maxGames, baseDepth, strictness, engineMode) {
+  abortScan = false;
+  foundBrilliants = [];
+  nearMisses = [];
+  lastScanSummary = null;
+  activeTab = 'brilliants';
+  const startTime = performance.now();
+
+  try {
+    const url = new URL(location.href);
+    url.searchParams.set('user', username.trim());
+    history.replaceState(null, '', url.toString());
+  } catch (_) {}
+
+  $('submitBtn').disabled = true;
+  $('stopBtn').style.display = 'inline-block';
+  $('exportPgnBtn').disabled = true;
+  $('copyReportBtn').disabled = true;
+  $('statsStrip').classList.add('visible');
+  $('resultsShell').classList.add('visible');
+  $('statGames').textContent = '0';
+  $('statMovesSub').textContent = '0 moves checked';
+  $('statSacs').textContent = '0';
+  $('statDeepSub').textContent = '0 deep verified';
+  $('statBrilliants').textContent = '0';
+  $('statSpeedSub').textContent = '0.0s';
+  $('brilliantGrid').innerHTML = '<div class="empty">Fetching Chess.com games &amp; deploying parallel workers…</div>';
+  setProgress(3, '3%');
+
+  $('shareBanner').classList.remove('visible');
+  $('shareCountTopBtn').disabled = true;
+
+  try {
+    const cleanUser = username.trim().toLowerCase();
+    showProfileLoading(username.trim());
+    const profilePromise = fetchPlayerProfile(cleanUser);
+
+    setStatus(`Fetching archives for <strong>${escapeHtml(username)}</strong>…`, true, 6);
+    const [archData] = await Promise.all([
+      fetchJson(`${CHESS_API}/player/${encodeURIComponent(cleanUser)}/games/archives`),
+      profilePromise
+    ]);
+    const archives = (archData.archives || []).slice().reverse();
+    if (!archives.length) throw new Error('No public games found for this player.');
+
+    const effectiveMax = (maxGames && maxGames > 0) ? maxGames : Infinity;
+    let gamesPool = [];
+    for (let i = 0; i < archives.length && gamesPool.length < effectiveMax; i += 6) {
+      if (abortScan) break;
+      const wave = archives.slice(i, i + 6);
+      const fetchPct = Math.min(20, 6 + Math.round(((i + wave.length) / Math.max(1, archives.length)) * 14));
+      setStatus(`Loading archives ${Math.min(i + wave.length, archives.length)}/${archives.length} (${gamesPool.length.toLocaleString()} games queued)…`, true, fetchPct);
+      const waveData = await Promise.all(wave.map(u => fetchJson(u).catch(() => ({ games: [] }))));
+      for (const monthData of waveData) {
+        const monthGames = (monthData.games || []).filter(g => g.rules === 'chess' && g.pgn).reverse();
+        gamesPool.push(...monthGames);
+      }
+    }
+
+    if (Number.isFinite(effectiveMax)) {
+      gamesPool = gamesPool.slice(0, effectiveMax);
+    }
+    if (!gamesPool.length) throw new Error('No standard chess games with PGN found.');
+
+    const desiredPower = Math.min(50, Math.max(1, Number($('powerSelect').value) || 25));
+    const partCount = Math.max(1, Math.min(desiredPower, gamesPool.length));
+    const hashMb = partCount > 25 ? 8 : 12;
+    const useStockfish = (engineMode !== 'v7' && (activeBackend === 'local' || activeBackend === 'wasm'));
+
+    const slices = Array.from({ length: partCount }, () => []);
+    for (let gi = 0; gi < gamesPool.length; gi++) {
+      slices[gi % partCount].push({ game: gamesPool[gi], gameIndex: gi });
+    }
+
+    let gamesDone = 0;
+    let totalUserMoves = 0;
+    let totalTriageCut = 0;
+    let totalDeepChecked = 0;
+    let totalSacsFound = 0;
+    let lastUiAt = 0;
+
+    const brillMap = new Map();
+    const nearMap = new Map();
+
+    const syncUi = (force = false) => {
+      const now = performance.now();
+      if (!force && now - lastUiAt < 120) return;
+      lastUiAt = now;
+
+      foundBrilliants = Array.from(brillMap.values()).sort((a, b) => a._id - b._id);
+      nearMisses = Array.from(nearMap.values()).sort((a, b) => a._id - b._id);
+
+      const pct = 20 + Math.round((gamesDone / Math.max(1, gamesPool.length)) * 80);
+      $('statGames').textContent = gamesDone.toLocaleString();
+      $('statMovesSub').textContent = `${totalUserMoves.toLocaleString()} moves checked`;
+      $('statSacs').textContent = totalSacsFound.toLocaleString();
+      $('statDeepSub').textContent = `${totalDeepChecked} deep verified`;
+      $('statBrilliants').textContent = foundBrilliants.length;
+      $('statSpeedSub').textContent = `${((now - startTime) / 1000).toFixed(1)}s`;
+      $('viewNearMissBtn').textContent = `Close Calls (${nearMisses.length})`;
+      setStatus(`Reviewing ${gamesDone.toLocaleString()}/${gamesPool.length.toLocaleString()} games (${partCount}x parallel)…`, true, pct);
+    };
+
+    $('engineStatusText').textContent = useStockfish ? `${partCount}x Parallel Active` : 'V7 Instant Active';
+    setStatus(`Reviewing ${gamesPool.length.toLocaleString()} games across ${partCount} parallel parts…`, true, 22);
+
+    await Promise.all(slices.map((slice) =>
+      reviewGameSliceParallel(
+        slice,
+        cleanUser,
+        strictness,
+        useStockfish,
+        baseDepth,
+        hashMb,
+        (gInc, mInc, cutInc, deepInc, newBrills, newNears) => {
+          gamesDone += gInc;
+          totalUserMoves += mInc;
+          totalTriageCut += cutInc;
+          totalDeepChecked += deepInc;
+          totalSacsFound = totalTriageCut + totalDeepChecked;
+          for (const b of newBrills) brillMap.set(b._id, b);
+          for (const nm of newNears) nearMap.set(nm._id, nm);
+          syncUi(false);
+        }
+      )
+    ));
+
+    syncUi(true);
+    renderCards();
+
+    const totalSec = ((performance.now() - startTime) / 1000).toFixed(1);
+    $('statSpeedSub').textContent = `Done in ${totalSec}s`;
+
+    lastScanSummary = {
+      username,
+      backend: useStockfish ? `${backendLabel} (${partCount}x)` : 'V7 Instant',
+      gamesScanned: gamesPool.length,
+      totalUserMoves,
+      candidatesCount: totalSacsFound,
+      triageCut: totalTriageCut,
+      deepChecked: totalDeepChecked,
+      brilliantsCount: foundBrilliants.length,
+      nearMissCount: nearMisses.length,
+      baseDepth,
+      strictness,
+      totalSec
+    };
+
+    if (foundBrilliants.length > 0) $('exportPgnBtn').disabled = false;
+    $('copyReportBtn').disabled = false;
+    $('shareCountTopBtn').disabled = false;
+    $('shareBannerTitle').textContent = foundBrilliants.length > 0
+      ? `You found ${foundBrilliants.length} Brilliant (!!) move${foundBrilliants.length === 1 ? '' : 's'}!`
+      : `Scanned ${gamesPool.length.toLocaleString()} games — share your card!`;
+    $('shareBanner').classList.add('visible');
+
+    setStatus(
+      abortScan
+        ? `Stopped after ${gamesDone.toLocaleString()}/${gamesPool.length.toLocaleString()} games (${totalSec}s). Found <strong>${foundBrilliants.length}</strong> brilliant moves.`
+        : `Finished in <strong>${totalSec}s</strong> — scanned ${gamesPool.length.toLocaleString()} games (${totalUserMoves.toLocaleString()} moves) and found <strong>${foundBrilliants.length} Brilliant (!!)</strong> moves.`,
+      false, 100, '100%'
+    );
+  } catch (err) {
+    setStatus(`<span style="color:var(--red)">${escapeHtml(err.message)}</span>`, false, 0, 'Error');
+    $('brilliantGrid').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+  } finally {
+    $('submitBtn').disabled = false;
+    $('stopBtn').style.display = 'none';
+  }
+}
+
+$('lookupForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const user = $('username').value.trim();
+  if (!user) return;
+  const rawLimit = Number($('gameLimit').value);
+  scanUserGames(
+    user,
+    Number.isFinite(rawLimit) ? rawLimit : 0,
+    Number($('depthSelect').value) || 13,
+    $('strictness').value || 'balanced',
+    $('engineModeSelect').value || 'auto'
+  );
+});
+
+$('toggleOptsBtn').addEventListener('click', () => {
+  const open = $('optionsDrawer').classList.toggle('open');
+  $('toggleOptsBtn').classList.toggle('active', open);
+});
+
+document.querySelectorAll('.chip[data-example]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    $('username').value = btn.dataset.example;
+    $('lookupForm').requestSubmit();
+  });
+});
+
+$('stopBtn').addEventListener('click', () => {
+  abortScan = true;
+  setStatus('Stopping scan…', true);
+});
+
+$('viewBrilliantsBtn').addEventListener('click', () => { activeTab = 'brilliants'; renderCards(); });
+$('viewNearMissBtn').addEventListener('click', () => { activeTab = 'nearmiss'; renderCards(); });
+
+$('toggleDebugAllBtn').addEventListener('click', () => {
+  showAllDebug = !showAllDebug;
+  $('toggleDebugAllBtn').textContent = showAllDebug ? 'Hide Telemetry' : 'Telemetry';
+  document.querySelectorAll('.debug').forEach(el => el.classList.toggle('open', showAllDebug));
+});
+
+$('shareLinkBtn').addEventListener('click', async () => {
+  const user = $('username').value.trim();
+  const url = new URL(location.href);
+  if (user) url.searchParams.set('user', user);
+  await navigator.clipboard.writeText(url.toString());
+  $('shareLinkBtn').textContent = 'Copied ✓';
+  setTimeout(() => { $('shareLinkBtn').textContent = 'Share Link'; }, 1400);
+});
+
+$('copyReportBtn').addEventListener('click', async () => {
+  if (!lastScanSummary) return;
+  const s = lastScanSummary;
+  const lines = [
+    `=== BRILLIANT COUNTER v22 REPORT ===`,
+    `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
+    '',
+    `--- BRILLIANTS (${foundBrilliants.length}) ---`,
+    ...foundBrilliants.map(b => `• ${b.moveNumber}.${b.playerColor==='b'?'...':''}${b.san} vs ${b.opponent} (Elo ${b.myRating}) | ${b.sacType} | SF1=${b.bestUci}(${b.bestEvalText}) Played=${b.playedUci}(${b.evalText}) AfterCap=${b.afterCapEvalText} | EP: ${(b.epPlayed*100).toFixed(1)}% vs 2nd ${(b.epSecond*100).toFixed(1)}% | FEN: ${b.fenBefore}`)
+  ];
+  await navigator.clipboard.writeText(lines.join('\n'));
+  $('copyReportBtn').textContent = 'Copied ✓';
+  setTimeout(() => { $('copyReportBtn').textContent = 'Copy Report'; }, 1400);
+});
+
+$('exportPgnBtn').addEventListener('click', () => {
+  if (!foundBrilliants.length) return;
+  const content = foundBrilliants.map((b, i) =>
+    `[Event "Brilliant #${i+1}: ${b.moveNumber}.${b.playerColor==='b'?'...':''}${b.san} (${b.evalText})"]\n[FEN "${b.fenBefore}"]\n[SetUp "1"]\n\n${b.moveNumber}.${b.playerColor==='b'?'..':''} ${b.san} { ${b.reason} - ${b.gameUrl} } *\n`
+  ).join('\n');
+  const blob = new Blob([content], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${$('username').value.trim() || 'player'}_brilliants.pgn`;
+  a.click();
+});
+
+// ================= PLAYER PROFILE & PFP =================
+function showProfileLoading(rawName) {
+  currentProfile = { username: rawName, avatar: null, title: null, name: null };
+  $('profileCard').classList.add('visible');
+  $('profileUsername').textContent = rawName;
+  $('profileTitle').style.display = 'none';
+  $('profileAvatar').textContent = (rawName[0] || '?').toUpperCase();
+  $('profileMeta').textContent = 'Loading Chess.com profile…';
+}
+
+async function fetchPlayerProfile(cleanUser) {
+  try {
+    const p = await fetchJson(`${CHESS_API}/player/${encodeURIComponent(cleanUser)}`);
+    currentProfile = {
+      username: p.username || cleanUser,
+      avatar: p.avatar || null,
+      title: p.title || null,
+      name: p.name || null,
+      followers: p.followers || 0
+    };
+    $('profileUsername').textContent = currentProfile.username;
+    if (currentProfile.title) {
+      $('profileTitle').textContent = currentProfile.title;
+      $('profileTitle').style.display = 'inline-block';
+    }
+    if (currentProfile.avatar) {
+      $('profileAvatar').innerHTML = `<img src="${escapeHtml(currentProfile.avatar)}" alt="${escapeHtml(currentProfile.username)} avatar">`;
+    } else {
+      $('profileAvatar').textContent = (currentProfile.username[0] || '?').toUpperCase();
+    }
+    const metaParts = [];
+    if (currentProfile.name) metaParts.push(currentProfile.name);
+    if (currentProfile.followers) metaParts.push(`${currentProfile.followers.toLocaleString()} followers`);
+    $('profileMeta').textContent = metaParts.length ? metaParts.join(' · ') : 'Chess.com Player';
+  } catch (_) {
+    $('profileMeta').textContent = 'Chess.com Player';
+  }
+}
+
+// ================= SHARE IMAGE GENERATORS (CANVAS PNG) =================
+function getWatermarkText() {
+  if (location.protocol.startsWith('http') && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+    return `${location.host}${location.pathname.replace(/\/+$/, '')}`;
+  }
+  return 'yash86085.github.io/brilliant-counter';
+}
+
+function loadImageSafe(url, timeoutMs = 3500) {
+  return new Promise((resolve) => {
+    if (!url) return resolve(null);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); resolve(null); };
+    img.src = url;
+  });
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+async function openShareModalFromCanvas(canvas, title, filename, shareText) {
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+  activeShareBlob = blob;
+  activeShareFilename = filename;
+  activeShareText = shareText;
+  $('shareModalTitle').textContent = title;
+  $('sharePreviewImg').src = URL.createObjectURL(blob);
+  $('shareModal').classList.add('open');
+}
+
+async function generateAndOpenCountCard() {
+  if (!lastScanSummary) return;
+  const s = lastScanSummary;
+  const prof = currentProfile || { username: s.username, avatar: null, title: null };
+  const W = 1200, H = 630;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#0b120e');
+  bg.addColorStop(0.55, '#111d17');
+  bg.addColorStop(1, '#0c1512');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const g1 = ctx.createRadialGradient(930, 180, 20, 930, 180, 420);
+  g1.addColorStop(0, 'rgba(38,194,163,0.22)');
+  g1.addColorStop(1, 'rgba(38,194,163,0)');
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(220, 520, 20, 220, 520, 360);
+  g2.addColorStop(0, 'rgba(155,230,107,0.12)');
+  g2.addColorStop(1, 'rgba(155,230,107,0)');
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  ctx.globalAlpha = 0.05;
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      if ((r + c) % 2 === 0) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(880 + c * 54, 24 + r * 54, 54, 54);
+      }
+    }
+  }
+  ctx.restore();
+
+  roundRectPath(ctx, 28, 28, W - 56, H - 56, 28);
+  ctx.strokeStyle = 'rgba(38,194,163,0.32)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  roundRectPath(ctx, 64, 60, 42, 42, 11);
+  const markGrad = ctx.createLinearGradient(64, 60, 106, 102);
+  markGrad.addColorStop(0, '#26c2a3'); markGrad.addColorStop(1, '#168b74');
+  ctx.fillStyle = markGrad; ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 18px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('!!', 85, 87);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f3f7f2';
+  ctx.font = '800 22px Inter, system-ui, sans-serif';
+  ctx.fillText('BRILLIANT COUNTER', 120, 89);
+
+  roundRectPath(ctx, W - 290, 62, 226, 36, 18);
+  ctx.fillStyle = 'rgba(38,194,163,0.14)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(38,194,163,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '700 14px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('STOCKFISH VERIFIED !!', W - 177, 85);
+
+  const pfpX = 64, pfpY = 148, pfpSize = 112;
+  const avatarImg = await loadImageSafe(prof.avatar);
+  ctx.save();
+  roundRectPath(ctx, pfpX, pfpY, pfpSize, pfpSize, 26);
+  ctx.clip();
+  if (avatarImg) {
+    ctx.drawImage(avatarImg, pfpX, pfpY, pfpSize, pfpSize);
+  } else {
+    ctx.fillStyle = '#183029';
+    ctx.fillRect(pfpX, pfpY, pfpSize, pfpSize);
+    ctx.fillStyle = '#26c2a3';
+    ctx.font = '900 48px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText((prof.username[0] || '?').toUpperCase(), pfpX + pfpSize / 2, pfpY + 72);
+  }
+  ctx.restore();
+  roundRectPath(ctx, pfpX, pfpY, pfpSize, pfpSize, 26);
+  ctx.strokeStyle = '#26c2a3';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '850 44px Inter, system-ui, sans-serif';
+  const displayUser = prof.username.length > 18 ? prof.username.slice(0, 17) + '…' : prof.username;
+  ctx.fillText(displayUser, 198, 200);
+
+  ctx.fillStyle = '#92a898';
+  ctx.font = '600 20px Inter, system-ui, sans-serif';
+  const topElo = foundBrilliants.length ? Math.max(...foundBrilliants.map(b => Number(b.myRating) || 0)) : 0;
+  const subLine = `${prof.title ? prof.title + ' · ' : ''}Chess.com${topElo ? ' · Peak ' + topElo + ' Elo' : ''}`;
+  ctx.fillText(subLine, 198, 236);
+
+  roundRectPath(ctx, 780, 134, 356, 250, 26);
+  const boxGrad = ctx.createLinearGradient(780, 134, 1136, 384);
+  boxGrad.addColorStop(0, 'rgba(38,194,163,0.18)');
+  boxGrad.addColorStop(1, 'rgba(20,34,29,0.85)');
+  ctx.fillStyle = boxGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(38,194,163,0.5)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '900 118px Inter, system-ui, sans-serif';
+  ctx.fillText(String(s.brilliantsCount), 958, 276);
+
+  ctx.fillStyle = '#e8f5ef';
+  ctx.font = '800 22px Inter, system-ui, sans-serif';
+  ctx.fillText(s.brilliantsCount === 1 ? 'BRILLIANT MOVE !!' : 'BRILLIANT MOVES !!', 958, 326);
+
+  ctx.fillStyle = '#8aa89a';
+  ctx.font = '600 15px Inter, system-ui, sans-serif';
+  ctx.fillText(`Across ${s.gamesScanned.toLocaleString()} Chess.com games`, 958, 358);
+
+  const bestMove = foundBrilliants[0];
+  const stats = [
+    { label: 'GAMES SCANNED', val: s.gamesScanned.toLocaleString() },
+    { label: 'MOVES CHECKED', val: s.totalUserMoves.toLocaleString() },
+    { label: 'TOP BRILLIANT', val: bestMove ? `${bestMove.moveNumber}.${bestMove.playerColor === 'b' ? '...' : ''}${bestMove.san}` : '—' }
+  ];
+  stats.forEach((st, i) => {
+    const sx = 64 + i * 228;
+    const sy = 310;
+    roundRectPath(ctx, sx, sy, 210, 108, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8fa093';
+    ctx.font = '750 12px Inter, system-ui, sans-serif';
+    ctx.fillText(st.label, sx + 18, sy + 34);
+
+    ctx.fillStyle = i === 2 ? '#9be66b' : '#f3f7f2';
+    ctx.font = '850 30px Inter, system-ui, sans-serif';
+    ctx.fillText(st.val, sx + 18, sy + 80);
+  });
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.beginPath(); ctx.moveTo(64, 520); ctx.lineTo(W - 64, 520); ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#9be66b';
+  ctx.font = '750 18px Inter, system-ui, sans-serif';
+  ctx.fillText('Can you beat my Brilliant count?', 64, 560);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8fa093';
+  ctx.font = '600 17px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(`✦ ${getWatermarkText()}`, W - 64, 560);
+
+  const shareText = `I found ${s.brilliantsCount} Brilliant (!!) moves across ${s.gamesScanned} Chess.com games on Brilliant Counter! Check yours: https://${getWatermarkText()}/?user=${encodeURIComponent(prof.username)}`;
+  await openShareModalFromCanvas(canvas, 'Share Your Brilliant Count Card', `${prof.username}_brilliant_count.png`, shareText);
+}
+
+async function generateAndOpenMoveCard(item) {
+  const W = 900, H = 1040;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#0d1410');
+  bg.addColorStop(1, '#14201a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '900 44px Inter, system-ui, sans-serif';
+  const moveStr = `${item.moveNumber}. ${item.playerColor === 'b' ? '...' : ''}${item.san} !!`;
+  ctx.fillText(moveStr, 56, 84);
+
+  ctx.fillStyle = '#9ba89d';
+  ctx.font = '600 22px Inter, system-ui, sans-serif';
+  ctx.fillText(`${(currentProfile?.username || $('username').value.trim())} vs ${item.opponent} (${item.oppRating}) · ${item.date}`, 56, 122);
+
+  roundRectPath(ctx, W - 210, 44, 154, 48, 12);
+  ctx.fillStyle = 'rgba(155,230,107,0.14)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(155,230,107,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#9be66b';
+  ctx.font = '800 24px Inter, system-ui, sans-serif';
+  ctx.fillText(item.evalText, W - 133, 76);
+
+  const flip = item.playerColor === 'b';
+  const svgStr = renderBoardSvg(item.fenAfter, item.from, item.to, flip);
+  const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+  const svgUrl = URL.createObjectURL(svgBlob);
+  const boardImg = await loadImageSafe(svgUrl, 4000);
+  URL.revokeObjectURL(svgUrl);
+
+  const bx = 56, by = 152, bSize = 788;
+  ctx.save();
+  roundRectPath(ctx, bx, by, bSize, bSize, 16);
+  ctx.clip();
+  if (boardImg) ctx.drawImage(boardImg, bx, by, bSize, bSize);
+  ctx.restore();
+  roundRectPath(ctx, bx, by, bSize, bSize, 16);
+  ctx.strokeStyle = '#364d3b';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#d6e4da';
+  ctx.font = '600 20px Inter, system-ui, sans-serif';
+  const reasonText = item.reason.length > 68 ? item.reason.slice(0, 67) + '…' : item.reason;
+  ctx.fillText(reasonText, 56, 982);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '700 18px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(`!! ${getWatermarkText()}`, W - 56, 1016);
+
+  const shareText = `Check out my Brilliant move ${moveStr} vs ${item.opponent}! Found with Brilliant Counter: https://${getWatermarkText()}`;
+  await openShareModalFromCanvas(canvas, `Share Brilliant Move: ${moveStr}`, `brilliant_${item.san.replace(/[^a-z0-9]/gi, '')}.png`, shareText);
+}
+
+$('shareCountTopBtn').addEventListener('click', generateAndOpenCountCard);
+$('shareCountBannerBtn').addEventListener('click', generateAndOpenCountCard);
+
+$('challengeFriendBtn').addEventListener('click', async () => {
+  if (!lastScanSummary) return;
+  const user = currentProfile?.username || lastScanSummary.username;
+  const url = `https://${getWatermarkText()}/?user=${encodeURIComponent(user)}`;
+  const msg = `I found ${lastScanSummary.brilliantsCount} Brilliant (!!) moves across ${lastScanSummary.gamesScanned} Chess.com games! Think you can beat my score? Check yours free: ${url}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Brilliant Counter Challenge', text: msg, url }); return; } catch (_) {}
+  }
+  await navigator.clipboard.writeText(msg);
+  $('challengeFriendBtn').textContent = 'Challenge Copied ✓';
+  setTimeout(() => { $('challengeFriendBtn').textContent = 'Challenge a Friend ↗'; }, 1600);
+});
+
+$('closeShareModalBtn').addEventListener('click', () => $('shareModal').classList.remove('open'));
+$('shareModal').addEventListener('click', (e) => {
+  if (e.target === $('shareModal')) $('shareModal').classList.remove('open');
+});
+
+$('downloadShareImgBtn').addEventListener('click', () => {
+  if (!activeShareBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(activeShareBlob);
+  a.download = activeShareFilename;
+  a.click();
+});
+
+$('nativeShareImgBtn').addEventListener('click', async () => {
+  if (!activeShareBlob) return;
+  const file = new File([activeShareBlob], activeShareFilename, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ title: 'Brilliant Counter', text: activeShareText, files: [file] });
+      return;
+    } catch (_) {}
+  }
+  $('downloadShareImgBtn').click();
+  try { await navigator.clipboard.writeText(activeShareText); } catch (_) {}
+  $('nativeShareImgBtn').textContent = 'Saved + Caption Copied ✓';
+  setTimeout(() => { $('nativeShareImgBtn').textContent = 'Share Image ↗'; }, 1800);
+});
+
+initEngine().then(() => {
+  const presetUser = new URLSearchParams(location.search).get('user');
+  if (presetUser) {
+    $('username').value = presetUser;
+    $('lookupForm').requestSubmit();
+  }
+});
+</script>
+</body>
+</html>
