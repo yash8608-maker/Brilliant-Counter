@@ -603,7 +603,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <button type="button" class="btn-icon" id="toggleOptsBtn" title="Scan settings" style="padding:6px 12px;font-size:12.5px;border-radius:99px">⚙ Options</button>
       <div class="engine-pill ready" id="engineStatusPill" title="Brilliant Counter V3.0">
         <span class="engine-dot"></span>
-        <span id="engineStatusText">V3.1</span>
+        <span id="engineStatusText">V3.0</span>
       </div>
     </div>
   </nav>
@@ -966,7 +966,9 @@ class BrowserStockfishWorker {
     // Clean transposition table per candidate so results are 100% deterministic
     await this.resetSearchState();
 
-    // Fast Triage: Depth-8 check after played move (only cuts obvious mates-against or massive blunders)
+    // Fast Triage: Depth-8 check after played move.
+    // For Elo < 1100 (generous mode), only cut forced mates-against so losing-position (-10) sacrifices with a plan are NOT killed!
+    const isGenerousElo = (cfg.rating || 800) < 1100;
     if (played_uci && !skip_triage) {
       this.send(`position fen ${fen} moves ${played_uci}`);
       const triageTop = await this.go(8, 1, 12000);
@@ -974,7 +976,8 @@ class BrowserStockfishWorker {
         const opp = triageTop[0];
         const triageCp = -opp.cp;
         const triageMateIn = opp.mateIn !== null ? -opp.mateIn : null;
-        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 190))) {
+        const cutByScore = !isGenerousElo && !opp.isMate && triageCp < (min_cp - 190);
+        if ((opp.isMate && opp.mateIn > 0) || cutByScore) {
           return {
             ok: true,
             id: item.id,
@@ -984,7 +987,8 @@ class BrowserStockfishWorker {
             second: null,
             third: null,
             played: { move: played_uci, cp: triageCp, isMate: opp.isMate, mateIn: triageMateIn },
-            afterCapture: null
+            afterCapture: null,
+            bestPv: [], playedPv: [], afterCapPv: []
           };
         }
       }
@@ -1062,7 +1066,11 @@ class BrowserStockfishWorker {
     let afterCapture = null;
     if (played_uci && capture_uci && played && best) {
       const isGettingMated = played.isMate && (played.mateIn || played.cp) < 0;
-      if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 45))) {
+      const cpLoss = (best.cp || 0) - (played.cp || 0);
+      const worthyOfPlanCheck = isGenerousElo
+        ? (!isGettingMated && (played.isMate || best.move === played_uci || cpLoss <= 110))
+        : (!isGettingMated && (played.isMate || played.cp >= (min_cp - 35)));
+      if (worthyOfPlanCheck) {
         this.send(`position fen ${fen} moves ${played_uci} ${capture_uci}`);
         const capTop = await this.go(Math.max(10, depth - 1), 1, 20000);
         if (capTop.length) afterCapture = capTop[0];
@@ -1143,7 +1151,7 @@ async function initEngine() {
           activeBackend = 'local';
           backendLabel = `${data.engine || 'Stockfish'} (${data.workers || 2}x Local)`;
           pill.className = 'engine-pill ready';
-          pillText.textContent = 'V3.1';
+          pillText.textContent = 'V3.0';
           return;
         }
       }
@@ -1183,7 +1191,7 @@ async function initEngine() {
       activeBackend = 'wasm';
       backendLabel = engineName;
       pill.className = 'engine-pill ready';
-      pillText.textContent = 'V3.1';
+      pillText.textContent = 'V3.0';
       return;
     } catch (_) {
       // Try next engine source
@@ -1193,7 +1201,7 @@ async function initEngine() {
   activeBackend = 'v7';
   backendLabel = 'V7 Instant';
   pill.className = 'engine-pill ready';
-  pillText.textContent = 'V3.1';
+  pillText.textContent = 'V3.0';
 }
 
 // ================= CHESS ENGINE & MOVE PARSER =================
@@ -1518,34 +1526,49 @@ function staticExchangeNetLoss(afterBoard, sq, initialCapturedVal) {
 }
 
 
-// V3.0 Counter-Attack & Net Capture Accounting Helper:
-// Checks if, even after the opponent captures our "sacrificed" piece, we have an immediate
-// winning/free counter-capture on an enemy piece (e.g., pawn attacking enemy Queen while our Bishop hangs,
-// or Queen capturing Bishop & attacking an undefended Knight while our Rook hangs).
-// V3.1 Counter-Attack Helper: only subtracts when opponent's capture leaves an UNDEFENDED
-// high-value target (>= 5 pts, e.g. Queen/Rook) that is clearly hanging, capped so real sacs pass to Stockfish.
-function getBestImmediateCounterGain(afterBoard, oppCaptureMove, sacPieceVal) {
+// V3.0 Rule 1: Strict Anti-False-Sacrifice & Counter-Attack Accounting
+// 1) Checks what enemy piece we can immediately win/capture if opponent takes our "sacrificed" piece
+// 2) Checks if the piece we just moved directly attacks an equal/higher-value enemy piece (e.g. pawn/knight attacking Queen)
+// 3) Checks if we were already attacking a higher-value enemy piece or end up with more points of pieces
+function getBestImmediateCounterGain(afterBoard, oppCaptureMove, moverColor) {
   if (!oppCaptureMove) return 0;
   const simAfterOpp = afterBoard.clone();
   simAfterOpp.applyRawMove(oppCaptureMove);
   const myReplies = simAfterOpp.moves(true).filter(m => m.captured);
-  let bestFreeGain = 0;
+  let bestGain = 0;
   for (const rm of myReplies) {
     const capVal = PIECE_VAL[rm.captured] || 0;
-    if (capVal < 5 || capVal < sacPieceVal) continue;
+    if (capVal < 3) continue;
     const afterMyCounter = simAfterOpp.clone();
     afterMyCounter.applyRawMove(rm);
     const netLoss = staticExchangeNetLoss(afterMyCounter, rm.to, capVal);
-    if (netLoss <= 0 && capVal > bestFreeGain) {
-      bestFreeGain = capVal;
-    }
+    const netGain = -netLoss;
+    if (netGain > bestGain) bestGain = netGain;
   }
-  return Math.min(bestFreeGain, Math.max(0, sacPieceVal - 2));
+  return bestGain;
 }
 
-// Stage 2: Broad Sacrifice Candidate Generator
-// Finds piece, exchange, hanging-piece, quiet, and tactical sacrifices without prematurely
-// discarding them on strict SEE, while filtering out pieces that were already doomed/trapped.
+function getDirectAttackedEnemyValue(boardAfter, moverColor) {
+  // Temporarily check what enemy pieces our side is directly attacking right after our move
+  const probe = boardAfter.clone();
+  probe.turn = moverColor;
+  const attacks = probe.moves(false).filter(m => m.captured);
+  let maxThreatened = 0;
+  for (const a of attacks) {
+    const targetVal = PIECE_VAL[a.captured] || 0;
+    const attackerVal = PIECE_VAL[a.piece] || 0;
+    if (targetVal < 3) continue;
+    const trc = KChess.sqToRC(a.to);
+    const oppColor = moverColor === 'w' ? 'b' : 'w';
+    const isDefended = trc ? probe.isSquareAttacked(trc.r, trc.c, oppColor) : true;
+    // If attacking a higher-value piece (e.g., pawn/knight/bishop attacking Queen) OR an undefended piece
+    if (targetVal > attackerVal || !isDefended) {
+      if (targetVal > maxThreatened) maxThreatened = targetVal;
+    }
+  }
+  return maxThreatened;
+}
+
 function detectSacrificeCandidate(kchessBefore, moveObj) {
   const movedVal = PIECE_VAL[moveObj.piece] || 0;
   const capturedVal = moveObj.captured ? (PIECE_VAL[moveObj.captured] || 0) : 0;
@@ -1558,6 +1581,9 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
   after.applyRawMove(moveObj);
   const oppReplies = after.moves(true);
 
+  // Rule 1 check: highest-value enemy piece we are already/newly attacking with a winning/undefended threat
+  const directAttackVal = getDirectAttackedEnemyValue(after, moverColor);
+
   // 1. Direct Piece / Exchange / Tactical Sacrifice on the destination square
   if (movedVal >= 3) {
     const capturesOnDest = oppReplies.filter(r => r.to === moveObj.to && r.captured);
@@ -1567,14 +1593,16 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
       const rawMaterialOffer = movedVal - capturedVal;
       if ((seeLoss >= 2 || (rawMaterialOffer >= 2 && seeLoss >= 1)) && (!capturingAdvPawn || seeLoss >= 3)) {
         const cap = capturesOnDest[0];
-        const counterGain = getBestImmediateCounterGain(after, cap, movedVal);
+        const counterGain = getBestImmediateCounterGain(after, cap, moverColor);
         const effectiveSacLoss = seeLoss - counterGain;
-        if (effectiveSacLoss >= 2 || (rawMaterialOffer - counterGain >= 2 && effectiveSacLoss >= 1)) {
+        // Reject if we are already attacking an enemy piece worth >= our offered piece (not a real sacrifice!)
+        const alreadyAttackingBigger = directAttackVal >= movedVal && capturedVal + directAttackVal >= movedVal + 1;
+        if (!alreadyAttackingBigger && (effectiveSacLoss >= 2 || (rawMaterialOffer - counterGain >= 2 && effectiveSacLoss >= 1))) {
           const sacType = (moveObj.piece === 'r' && seeLoss === 2)
             ? 'Exchange Sacrifice'
             : (!moveObj.captured ? 'Quiet Piece Sacrifice' : 'Piece Sacrifice');
           return {
-            isSac: true, seeLoss: Math.max(effectiveSacLoss, 2), materialOffer: Math.max(effectiveSacLoss, rawMaterialOffer - counterGain),
+            isSac: true, seeLoss: Math.max(effectiveSacLoss, 1), materialOffer: Math.max(effectiveSacLoss, rawMaterialOffer - counterGain),
             captureMove: cap,
             captureUci: cap.from + cap.to + (cap.promotion || ''),
             type: sacType,
@@ -1585,36 +1613,19 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
     }
   }
 
-  // 2. Meaningful Pawn Sacrifice (central/attacking square where opponent can capture cleanly)
-  if (movedVal === 1 && !wasInCheck && !moveObj.captured && targetRC) {
-    const capturesOnPawn = oppReplies.filter(r => r.to === moveObj.to && r.captured);
-    const isAttackingSquare = (moverColor === 'w' && targetRC.r <= 4) || (moverColor === 'b' && targetRC.r >= 3);
-    const isCentral = targetRC.c >= 2 && targetRC.c <= 5;
-    if (capturesOnPawn.length > 0 && (isAttackingSquare || isCentral)) {
-      capturesOnPawn.sort((a, b) => (a.piece === 'k' ? 100 : (PIECE_VAL[a.piece] || 0)) - (b.piece === 'k' ? 100 : (PIECE_VAL[b.piece] || 0)));
-      const seeLoss = staticExchangeNetLoss(after, moveObj.to, 0);
-      if (seeLoss >= 1) {
-        const cap = capturesOnPawn[0];
-        return {
-          isSac: true, seeLoss: 2, materialOffer: 2,
-          captureMove: cap,
-          captureUci: cap.from + cap.to + (cap.promotion || ''),
-          type: 'Pawn Sacrifice',
-          reason: `Sacrificed pawn on ${moveObj.to} (${moveObj.san}) to open lines`
-        };
-      }
-    }
-  }
-
-  // 3. Hanging-Piece / Quiet / Counter-Sacrifice elsewhere on the board
+  // 2. Hanging-Piece / Quiet / Counter-Sacrifice elsewhere on the board
   if (!wasInCheck) {
     const hangingElsewhere = oppReplies.filter(r => r.captured && (PIECE_VAL[r.captured] || 0) >= 3 && r.to !== moveObj.to);
     const checkedSquares = new Set();
     for (const threat of hangingElsewhere) {
       if (checkedSquares.has(threat.to)) continue;
       checkedSquares.add(threat.to);
+      const threatenedVal = PIECE_VAL[threat.captured] || 0;
       const netSac = staticExchangeNetLoss(after, threat.to, 0) - capturedVal;
       if (netSac >= 2) {
+        // Rule 1: If we are attacking an enemy piece worth >= the hanging piece (e.g. pawn/knight attacks Queen while our Bishop/Knight hangs), NOT a sacrifice!
+        if (directAttackVal >= threatenedVal) continue;
+
         const legalBefore = kchessBefore.moves(true);
         const pieceEscapeMoves = legalBefore.filter(m => m.from === threat.to);
         let hadSafeEscape = pieceEscapeMoves.length === 0 ? false : pieceEscapeMoves.some(em => {
@@ -1625,7 +1636,8 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
         const threatRC = KChess.sqToRC(threat.to);
         const wasAttackedBefore = threatRC ? kchessBefore.isSquareAttacked(threatRC.r, threatRC.c, oppColor) : false;
         if (!wasAttackedBefore || hadSafeEscape) {
-          const counterGain = getBestImmediateCounterGain(after, threat, PIECE_VAL[threat.captured] || 3);
+          // Rule 1: Also subtract any immediate counter-capture gain (e.g. Q takes B & attacks undefended N while R hangs -> 3+3-5 = +1 for us!)
+          const counterGain = getBestImmediateCounterGain(after, threat, moverColor);
           const trueNetSac = netSac - counterGain;
           if (trueNetSac >= 2) {
             return {
@@ -1717,7 +1729,155 @@ function evaluateAlternativesV7(kchessBefore, playedMoveObj, playedOutcome) {
   }).sort((a, b) => b.cp - a.cp).slice(0, 2);
 }
 
-// Stages 5–8: Published Brilliant Conditions Classifier (Expected Points + Rating-Aware)
+// Validates a sequence of UCI moves legally against a starting FEN and returns human-readable SAN-style moves
+function extractLegalPvMoves(startFen, uciList, maxLen = 6) {
+  const valid = [];
+  if (!Array.isArray(uciList) || !uciList.length) return valid;
+  const sim = new KChess(startFen);
+  for (const uci of uciList.slice(0, maxLen)) {
+    if (!uci || uci.length < 4) break;
+    const from = uci.slice(0, 2);
+    const to = uci.slice(2, 4);
+    const promo = uci.length >= 5 ? uci[4].toLowerCase() : null;
+    const legal = sim.moves(true);
+    const found = legal.find(m => m.from === from && m.to === to && (!promo || m.promotion === promo));
+    if (!found) break;
+    const pieceLetter = found.piece === 'p' ? '' : found.piece.toUpperCase();
+    const capMark = found.captured ? 'x' : '';
+    const promoMark = found.promotion ? '=' + found.promotion.toUpperCase() : '';
+    sim.applyRawMove(found);
+    const checkMark = sim.inCheck(sim.turn) ? (sim.moves(true).length === 0 ? '#' : '+') : '';
+    const label = `${pieceLetter}${found.piece === 'p' && found.captured ? from[0] : ''}${capMark}${to}${promoMark}${checkMark}`;
+    valid.push({
+      from, to, color: found.color, piece: found.piece,
+      captured: found.captured || null, promotion: found.promotion || null,
+      label, arrowText: `${from}→${to}`
+    });
+  }
+  return valid;
+}
+
+// Concrete Plan Analyzer: verifies there is a REAL plan behind the sacrifice
+// (Checkmate, Bigger Piece / Material Advantage, Promotion, or Big Eval/Point Gain)
+function analyzeSacrificePlan(c, sf) {
+  const myColor = c.myColor;
+  const capSq = uciToSquares(c.sac.captureUci);
+  const isForcedMate = !!(sf.played && sf.played.isMate && sf.played.mateIn > 0 && sf.played.mateIn <= 8);
+  const afterCapIsMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 6);
+
+  // Build position after opponent accepts the sacrifice so we can simulate Stockfish's punishment PV
+  let fenAfterAccepted = null;
+  let validPunishPv = [];
+  if (capSq) {
+    const afterBrill = new KChess(c.fenAfter);
+    const legalCap = afterBrill.moves(true).find(m => m.from === capSq.from && m.to === capSq.to);
+    if (legalCap) {
+      afterBrill.applyRawMove(legalCap);
+      fenAfterAccepted = afterBrill.fen();
+      validPunishPv = extractLegalPvMoves(fenAfterAccepted, sf.afterCapPv || [], 6);
+    }
+  }
+
+  // 1. Checkmate Plan
+  if (isForcedMate || afterCapIsMate) {
+    const mIn = isForcedMate ? sf.played.mateIn : sf.afterCapture.mateIn;
+    const seqStr = validPunishPv.length ? validPunishPv.slice(0, 3).map(m => m.label).join(' ') : '';
+    return {
+      hasPlan: true,
+      kind: 'checkmate',
+      title: `Checkmate in ${mIn}! ☠️`,
+      detail: afterCapIsMate && capSq
+        ? `If they accept (${capSq.from}→${capSq.to}), you force checkmate in ${mIn}${seqStr ? ` starting with ${seqStr}` : ''}!`
+        : `This sacrifice forces an unstoppable checkmate in ${mIn}!`,
+      punishMoves: validPunishPv,
+      fenAfterAccepted
+    };
+  }
+
+  // 2. Material / Bigger Piece Win Plan (check what Stockfish's punishment PV wins if opponent takes!)
+  let myWonMat = 0;
+  let oppWonMat = 0;
+  let biggestPieceWon = null;
+  let biggestPieceVal = 0;
+  let hasPromotion = false;
+
+  for (const pm of validPunishPv) {
+    if (pm.color === myColor) {
+      if (pm.captured) {
+        const v = PIECE_VAL[pm.captured] || 0;
+        myWonMat += v;
+        if (v > biggestPieceVal) {
+          biggestPieceVal = v;
+          biggestPieceWon = pieceName(pm.captured);
+        }
+      }
+      if (pm.promotion === 'q') {
+        myWonMat += 8;
+        hasPromotion = true;
+      }
+    } else {
+      if (pm.captured) oppWonMat += (PIECE_VAL[pm.captured] || 0);
+    }
+  }
+
+  const netPvRecovery = myWonMat - oppWonMat;
+  const sacCost = c.sac.seeLoss || 3;
+  const seqText = validPunishPv.slice(0, 3).map(m => m.label).join(' → ');
+
+  if (hasPromotion) {
+    return {
+      hasPlan: true,
+      kind: 'promotion',
+      title: 'Promotion Breakthrough Plan! 👑',
+      detail: `If they take the sacrifice, you clear the path to promote a new Queen (${seqText})!`,
+      punishMoves: validPunishPv,
+      fenAfterAccepted
+    };
+  }
+
+  // Wins a bigger piece (e.g., Queen or Rook) OR recovers more material than sacrificed
+  if ((biggestPieceVal >= 5 && netPvRecovery >= sacCost) || netPvRecovery >= sacCost + 1 || (biggestPieceVal >= 3 && netPvRecovery >= sacCost && (sf.afterCapture?.cp ?? -999) >= (sf.played?.cp ?? -999) + 120)) {
+    return {
+      hasPlan: true,
+      kind: 'material',
+      title: biggestPieceWon ? `Win the ${biggestPieceWon.toUpperCase()}!` : 'Big Material Gain Plan!',
+      detail: seqText
+        ? `If they take, you strike back with ${seqText} — winning back ${biggestPieceWon ? 'their ' + biggestPieceWon : 'more material'} (+${netPvRecovery} pts in the line)!`
+        : `If they take, you immediately recover more material than you sacrificed.`,
+      punishMoves: validPunishPv,
+      fenAfterAccepted
+    };
+  }
+
+  // 3. Big Point / Eval Gain Plan (taking the sacrifice swings the eval massively in our favor!)
+  const playedCp = sf.played?.cp ?? 0;
+  const afterCapCp = sf.afterCapture?.cp ?? playedCp;
+  const capSwing = afterCapCp - playedCp;
+  if (capSwing >= 180 || (afterCapCp >= 280 && validPunishPv.length > 0)) {
+    return {
+      hasPlan: true,
+      kind: 'eval_gain',
+      title: 'Crushing Attack / Big Advantage!',
+      detail: seqText
+        ? `If they accept, your attack explodes with ${seqText} (${formatEval(sf.afterCapture)} evaluation)!`
+        : `Accepting the sacrifice hands you a decisive ${formatEval(sf.afterCapture)} positional/tactical advantage.`,
+      punishMoves: validPunishPv,
+      fenAfterAccepted
+    };
+  }
+
+  // No concrete plan found -> reject!
+  return {
+    hasPlan: false,
+    kind: 'none',
+    title: 'No Concrete Plan',
+    detail: 'No clear checkmate, bigger piece win, or big point gain found in the follow-up.',
+    punishMoves: validPunishPv,
+    fenAfterAccepted
+  };
+}
+
+// Stages 5–8: Published Brilliant Conditions + Concrete Plan + Elo-Generous Mode
 function classifyStockfishResult(c, sf) {
   const cfg = c.cfg;
   const uciPlayed = c.move.from + c.move.to + (c.move.promotion || '');
@@ -1725,22 +1885,36 @@ function classifyStockfishResult(c, sf) {
   const epPlayed = cpToExpectedPoints(sf.played);
   const epSecond = sf.second ? cpToExpectedPoints(sf.second) : Math.max(0, epBest - 0.15);
   const epLoss = Math.max(0, epBest - epPlayed);
+  const cpLoss = (sf.best.cp || 0) - (sf.played.cp || 0);
 
-  const isForcedQuickMate = sf.played.isMate && sf.played.mateIn > 0 && sf.played.mateIn <= 6;
-  const afterCapIsQuickMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 4);
+  const isForcedQuickMate = sf.played.isMate && sf.played.mateIn > 0 && sf.played.mateIn <= 8;
+  const afterCapIsQuickMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 6);
   const isMatingSac = isForcedQuickMate || afterCapIsQuickMate;
   const isGettingMated = sf.played.isMate && (sf.played.mateIn || sf.played.cp) < 0;
   const secondIsAlsoMate = !!(sf.second && sf.second.isMate && sf.second.mateIn > 0);
+  const isGenerousElo = cfg.rating < 1100;
 
-  // Condition 1 & 3 (Stage 3): Sacrifice is real & holds up if opponent accepts
+  // Verify there is a real concrete PLAN behind the sacrifice (Checkmate, Bigger Piece, or Big Point Gain)
+  const plan = analyzeSacrificePlan(c, sf);
+
+  // Condition 1 (Stage 3): Sacrifice is real & holds up if opponent accepts
   let captureProofHolds = true;
   let afterCapEvalText = 'n/a';
   if (sf.afterCapture) {
     afterCapEvalText = formatEval(sf.afterCapture);
     const epAfterCap = cpToExpectedPoints(sf.afterCapture);
     const capGetsUsMated = sf.afterCapture.isMate && (sf.afterCapture.mateIn || sf.afterCapture.cp) < 0;
-    if (capGetsUsMated || (!isMatingSac && epAfterCap < (cfg.minFinalEp - 0.03))) {
+    if (capGetsUsMated) {
       captureProofHolds = false;
+    } else if (!isMatingSac) {
+      if (isGenerousElo) {
+        // At low Elo (even at -10), taking the sacrifice must NOT make our position worse than before they took!
+        if ((sf.afterCapture.cp ?? -9999) < (sf.played.cp ?? 0) - 70) {
+          captureProofHolds = false;
+        }
+      } else if (epAfterCap < (cfg.minFinalEp - 0.03)) {
+        captureProofHolds = false;
+      }
     }
   }
   const hasMeaningfulSac = (c.sac.seeLoss || 0) >= 2 || ((c.sac.materialOffer || 0) >= 2 && captureProofHolds);
@@ -1748,27 +1922,30 @@ function classifyStockfishResult(c, sf) {
   // Condition 2 (Stage 4): Best or nearly best move vs MultiPV-3 alternatives
   const isTopMove = sf.best.move === uciPlayed;
   const isSecondMove = !!(sf.second && sf.second.move === uciPlayed);
-  const isTopOrNearlyBest = isTopMove || epLoss <= cfg.maxEpLoss;
+  const isTopOrNearlyBest = isTopMove
+    || epLoss <= cfg.maxEpLoss
+    || (isGenerousElo && cpLoss <= 75);
 
-  // Condition 3 (Stage 5): Not left in a bad position after the move
-  const isNotBlunder = !isGettingMated && (isMatingSac || (sf.played.cp ?? -999) >= cfg.minPlayedCp);
-  const notBadAfter = isMatingSac || epPlayed >= cfg.minFinalEp;
+  // Condition 3 (Stage 5): Not left in a bad position
+  // At low Elo (< 1100), ignore eval bar floor (even -10 is allowed!) as long as there's a verified Plan and it's not a blunder
+  const isNotBlunder = !isGettingMated && (isMatingSac || isGenerousElo || (sf.played.cp ?? -999) >= cfg.minPlayedCp);
+  const notBadAfter = isMatingSac || isGenerousElo || epPlayed >= cfg.minFinalEp;
 
   // Condition 4 (Stage 6): Not already completely winning beforehand
-  // Check both best-alternative EP (2nd best) and whether the position before was already overwhelmingly won
-  const notAlreadyCompletelyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
+  // At low Elo (< 1100), allow sacrifices with a real plan even when already ahead or behind
+  const notAlreadyCompletelyWon = isGenerousElo || (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
 
   // Condition 5 (Stage 7): Rating-aware uniqueness / meaningfulness
-  // Prevents routine non-blunder +eval moves while allowing genuine sacrifices tied/close with quiet moves
   const epThird = sf.third ? cpToExpectedPoints(sf.third) : Math.max(0, epSecond - 0.08);
-  const minSpread = Math.max(0.008, cfg.minUniquenessEp * 0.75);
   const ratingAwarePass = (isMatingSac && !secondIsAlsoMate)
-    || (isTopMove && ((epPlayed - epSecond) >= minSpread || epLoss === 0))
-    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.85 && (epPlayed - epThird) >= minSpread);
+    || (isGenerousElo && plan.hasPlan && isTopOrNearlyBest)
+    || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp)
+    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.7 && (epPlayed - epThird) >= cfg.minUniquenessEp);
 
   const missedReasons = [];
   if (!hasMeaningfulSac) missedReasons.push('stage3_not_meaningful_sac');
   if (!captureProofHolds) missedReasons.push('stage3_capture_refuted');
+  if (!plan.hasPlan) missedReasons.push('stage3_no_concrete_plan');
   if (!isTopOrNearlyBest) missedReasons.push(`stage4_ep_loss(${(epLoss * 100).toFixed(1)}%)`);
   if (!isNotBlunder || !notBadAfter) missedReasons.push(`stage5_bad_after(${(epPlayed * 100).toFixed(1)}%)`);
   if (!notAlreadyCompletelyWon) missedReasons.push(`stage6_already_won(${(epSecond * 100).toFixed(1)}%)`);
@@ -1780,22 +1957,20 @@ function classifyStockfishResult(c, sf) {
     fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
     date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(sf.played),
     bestEvalText: formatEval(sf.best), secondEvalText: formatEval(sf.second), afterCapEvalText,
-    reason: isForcedQuickMate
-      ? `${c.sac.reason} — forces mate in ${sf.played.mateIn}`
-      : afterCapIsQuickMate
-        ? `${c.sac.reason} — taking it allows mate in ${sf.afterCapture.mateIn}`
-        : c.sac.reason,
+    reason: plan.hasPlan ? `${c.sac.reason} — Plan: ${plan.title}` : c.sac.reason,
     sacType: c.sac.type + (sf.deepVerified ? ' · Deep Verified' : ''),
     bestUci: sf.best.move, playedUci: uciPlayed,
     myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
     captureUci: c.sac.captureUci || null, sacSeeLoss: c.sac.seeLoss || 0,
+    planTitle: plan.title, planDetail: plan.detail, planMoves: plan.punishMoves || [],
+    fenAfterAccepted: plan.fenAfterAccepted || null,
     bestPv: sf.bestPv || [], playedPv: sf.playedPv || [], afterCapPv: sf.afterCapPv || [],
     gameMoves: c.gameMoves || [], brilliantPly: c.brilliantPly ?? 0,
     missedReason: missedReasons.join(', ')
   };
 
   if (missedReasons.length === 0) return { kind: 'brilliant', item };
-  if (isNotBlunder && captureProofHolds && epLoss <= cfg.maxEpLoss + 0.03) return { kind: 'nearmiss', item };
+  if (isNotBlunder && captureProofHolds && isTopOrNearlyBest) return { kind: 'nearmiss', item };
   return { kind: 'reject', item };
 }
 
@@ -2236,7 +2411,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
           if (move.color === myColor) {
             totalUserMoves++;
             // Stage 1 & Stage 2: Collect every player move & run broad sacrifice candidate generation
-            if (ply >= 5 && getMaterialBalance(board, myColor) <= (cfg.maxMatBal + 2)) {
+            if (ply >= 6 && (cfg.rating < 1100 || getMaterialBalance(board, myColor) <= cfg.maxMatBal)) {
               const sac = detectSacrificeCandidate(board, move);
               if (sac.isSac) {
                 totalSacsFound++;
@@ -3012,25 +3187,6 @@ function getMemeSacrificeLine(item, brillMove) {
   };
 }
 
-// Validates a sequence of UCI moves legally against a starting FEN so we never display illegal arrows
-function extractLegalPvMoves(startFen, uciList, maxLen = 4) {
-  const valid = [];
-  if (!Array.isArray(uciList) || !uciList.length) return valid;
-  const sim = new KChess(startFen);
-  for (const uci of uciList.slice(0, maxLen)) {
-    if (!uci || uci.length < 4) break;
-    const from = uci.slice(0, 2);
-    const to = uci.slice(2, 4);
-    const promo = uci.length >= 5 ? uci[4].toLowerCase() : null;
-    const legal = sim.moves(true);
-    const found = legal.find(m => m.from === from && m.to === to && (!promo || m.promotion === promo));
-    if (!found) break;
-    valid.push({ from, to, san: `${from}→${to}`, color: found.color });
-    sim.applyRawMove(found);
-  }
-  return valid;
-}
-
 function buildReviewSteps(state) {
   const { item, moves, fens, brillPly } = state;
   const brillMove = moves[brillPly] || { from: item.from, to: item.to, san: item.san };
@@ -3042,7 +3198,7 @@ function buildReviewSteps(state) {
     badgeClass: '',
     headline: `Pause the clock on move ${item.moveNumber}…`,
     headlineClass: '',
-    story: `Most players here would play something boring and safe against ${item.opponent}. You saw something way nastier.`,
+    story: `Most players here would play something boring and safe against ${item.opponent}. You spotted a real tactical plan.`,
     subnote: `Hit Next ▶ to watch your Brilliant (!!) unfold.`,
     fen: item.fenBefore,
     fromSq: brillPly > 0 ? moves[brillPly - 1].from : null,
@@ -3054,14 +3210,13 @@ function buildReviewSteps(state) {
 
   // Step 2: The Brilliant Move (glides piece + pops !! + draws Cyan arrow + meme line)
   const meme = getMemeSacrificeLine(item, brillMove);
-  const epDiff = Math.max(0, (item.epPlayed - item.epSecond) * 100).toFixed(1);
   steps.push({
     badge: 'BRILLIANT !!',
     badgeClass: '',
     headline: meme.headline,
     headlineClass: '',
     story: meme.story,
-    subnote: `${item.sacType} · Eval ${item.evalText} (+${epDiff}% vs #2 move; engine PV is a recommendation)`,
+    subnote: `${item.sacType} · Eval ${item.evalText}`,
     fen: item.fenAfter,
     fromSq: item.from,
     toSq: item.to,
@@ -3071,50 +3226,34 @@ function buildReviewSteps(state) {
     glide: { fenBefore: item.fenBefore, move: brillMove }
   });
 
-  // Step 3: Opponent Accepting the Sacrifice (Red arrow = capture, Gold arrow = Stockfish's recommended punishment PV)
+  // Step 3: THE PLAN (Shows Red = opponent accepts, Gold = Stockfish's actual legal punishment/plan!)
   const capSq = uciToSquares(item.captureUci);
+  const planMoves = Array.isArray(item.planMoves) ? item.planMoves : [];
   if (capSq) {
-    const afterBrill = new KChess(item.fenAfter);
-    const legalAfterBrill = afterBrill.moves(true);
-    const legalCap = legalAfterBrill.find(m => m.from === capSq.from && m.to === capSq.to);
-    let fenAfterAccepted = item.fenAfter;
-    let validPunishPv = [];
-    if (legalCap) {
-      afterBrill.applyRawMove(legalCap);
-      fenAfterAccepted = afterBrill.fen();
-      validPunishPv = extractLegalPvMoves(fenAfterAccepted, item.afterCapPv, 3);
+    const planArrows = [{ from: capSq.from, to: capSq.to, color: '#ef6b6b', opacity: 0.92, animate: true }];
+    if (planMoves.length > 0) {
+      planArrows.push({ from: planMoves[0].from, to: planMoves[0].to, color: '#f3cb70', opacity: 0.96, animate: true });
     }
-    const isMateCap = item.afterCapEvalText && item.afterCapEvalText.startsWith('#');
-    const step3Arrows = [];
-    if (legalCap) {
-      step3Arrows.push({ from: capSq.from, to: capSq.to, color: '#ef6b6b', opacity: 0.94, animate: true });
-    }
-    if (validPunishPv.length > 0) {
-      step3Arrows.push({ from: validPunishPv[0].from, to: validPunishPv[0].to, color: '#f3cb70', opacity: 0.96, animate: true });
-    }
-
-    const punishHint = validPunishPv.length > 0
-      ? ` Engine recommends following up with ${validPunishPv.map(m => m.san).join(', ')} (${item.afterCapEvalText}).`
-      : ` Recommended continuation eval: ${item.afterCapEvalText}.`;
-
     steps.push({
-      badge: 'IF THEY TAKE',
-      badgeClass: 'red',
-      headline: isMateCap ? `If they take (${capSq.from}→${capSq.to}), it's ${item.afterCapEvalText}! ☠️` : `If ${item.opponent} takes (${capSq.from}→${capSq.to})…`,
-      headlineClass: '',
-      story: `Red arrow shows ${item.opponent} accepting the sacrifice.${punishHint} (Engine lines are recommended continuations, not guaranteed outcomes.)`,
-      subnote: validPunishPv.length ? `Gold arrow = recommended reply ${validPunishPv[0].san}` : `Post-capture eval: ${item.afterCapEvalText}`,
-      fen: legalCap ? fenAfterAccepted : item.fenAfter,
-      fromSq: legalCap ? capSq.from : item.from,
-      toSq: legalCap ? capSq.to : item.to,
-      arrows: step3Arrows,
-      showBadge: !legalCap,
+      badge: 'THE PLAN',
+      badgeClass: 'gold',
+      headline: item.planTitle || 'Here is the plan behind it!',
+      headlineClass: 'gold',
+      story: item.planDetail || `If ${item.opponent} accepts (${capSq.from}→${capSq.to}), you follow up with a decisive tactical strike (${item.afterCapEvalText}).`,
+      subnote: planMoves.length
+        ? `Red = opponent takes · Gold = Stockfish's plan (${planMoves.slice(0, 3).map(m => m.label).join(' → ')})`
+        : `Post-capture evaluation: ${item.afterCapEvalText}`,
+      fen: item.fenAfterAccepted || item.fenAfter,
+      fromSq: capSq.from,
+      toSq: capSq.to,
+      arrows: planArrows,
+      showBadge: !item.fenAfterAccepted,
       animateBadge: false,
       glide: null
     });
   }
 
-  // Step 4..N: Actual Game Continuation (up to 4 moves after Brilliant, evaluated against actual position)
+  // Step 4..N: Actual Game Continuation (up to 4 moves after Brilliant)
   const maxFollow = Math.min(moves.length - 1, brillPly + 4);
   for (let p = brillPly + 1; p <= maxFollow; p++) {
     const m = moves[p];
@@ -3126,24 +3265,24 @@ function buildReviewSteps(state) {
 
     let headline = isMine ? `You followed up with ${prefix}${m.san}` : `${item.opponent} played ${prefix}${m.san}`;
     let story = isMine
-      ? `In the actual game, you played ${prefix}${m.san} from this position.`
-      : `In the actual game, ${item.opponent} chose ${prefix}${m.san} here.`;
+      ? `In the actual game, you followed up with ${prefix}${m.san}.`
+      : `In the actual game, ${item.opponent} replied with ${prefix}${m.san}.`;
 
     if (tookBait) {
-      headline = `Opponent took on ${m.to} (${prefix}${m.san}) 🎣`;
-      story = `${item.opponent} accepted the sacrifice in the actual game with ${prefix}${m.san}.`;
+      headline = `Bro actually took the bait!! (${prefix}${m.san}) 🎣`;
+      story = `${item.opponent} grabbed the sacrificed piece with ${prefix}${m.san} — walking straight into your plan!`;
     } else if (isFirstOppReply && capSq) {
-      headline = `${item.opponent} declined ${capSq.from}→${capSq.to} with ${prefix}${m.san}`;
-      story = `Instead of capturing on ${capSq.to}, ${item.opponent} played ${prefix}${m.san} in the game.`;
+      headline = `${item.opponent} said "nah I'm good" (${prefix}${m.san})`;
+      story = `They smelled the plan and declined the sacrifice with ${prefix}${m.san} instead of taking on ${capSq.to}.`;
     }
 
     steps.push({
-      badge: isMine ? 'YOUR MOVE IN GAME' : 'OPPONENT IN GAME',
+      badge: isMine ? 'YOUR FOLLOW-UP' : 'OPPONENT REPLY',
       badgeClass: 'green',
       headline,
       headlineClass: 'green',
       story,
-      subnote: `Actual game move ${p + 1} of ${moves.length}`,
+      subnote: `Move ${p + 1} of ${moves.length} in the actual game`,
       fen: fens[p + 1],
       fromSq: m.from,
       toSq: m.to,
