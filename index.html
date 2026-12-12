@@ -107,10 +107,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 .chip:hover{border-color:var(--cyan);color:var(--cyan)}
 
+.nav-right{display:flex;align-items:center;gap:8px}
 .options-drawer{
   max-width:660px;margin:12px auto 0;padding:14px;
   background:var(--surface);border:1px solid var(--line);border-radius:14px;
-  display:none;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;
+  display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
 }
 .options-drawer.open{display:grid}
 .opt-field{display:flex;flex-direction:column;gap:5px;min-width:0}
@@ -541,6 +542,54 @@ button:disabled{opacity:.45;cursor:not-allowed}
   .review-nav button{min-height:48px;font-size:14px}
 }
 
+
+/* V3.0 Brilliant Streak Strip (10 sliding squares) */
+.streak-shell{
+  max-width:660px;margin:0 auto 22px;padding:12px 16px;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  display:none;flex-direction:column;gap:9px;
+}
+.streak-shell.visible{display:flex}
+.streak-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);
+}
+.streak-count-pill{
+  color:var(--cyan);font-size:11.5px;font-weight:850;letter-spacing:.02em;text-transform:none;
+}
+.streak-track{
+  display:grid;grid-template-columns:repeat(10,1fr);gap:7px;overflow:hidden;padding:3px 1px;
+}
+.streak-sq{
+  aspect-ratio:1/1;border-radius:10px;background:#1a221d;border:1px solid var(--line);
+  display:grid;place-items:center;font-size:13px;font-weight:900;color:transparent;
+  transition:transform .24s cubic-bezier(.22,1,.36,1),background .2s ease,border-color .2s ease,box-shadow .2s ease;
+  user-select:none;
+}
+.streak-sq.reviewed{
+  background:#1f2a23;border-color:#2f4035;color:#556b5d;font-size:10px;
+}
+.streak-sq.brilliant{
+  background:linear-gradient(135deg,#26c2a3,#169179);
+  border-color:#5ef2d3;color:#ffffff;
+  box-shadow:0 0 14px rgba(38,194,163,.45);
+}
+@keyframes streakSlideIn{
+  from{transform:translateX(14px) scale(.88);opacity:.35}
+  to{transform:translateX(0) scale(1);opacity:1}
+}
+@keyframes streakBrillPop{
+  0%{transform:scale(.45) rotate(-8deg);opacity:0}
+  65%{transform:scale(1.22) rotate(3deg);opacity:1}
+  100%{transform:scale(1) rotate(0deg);opacity:1}
+}
+.streak-sq.slide-in{animation:streakSlideIn .24s cubic-bezier(.22,1,.36,1) both}
+.streak-sq.pop-brill{animation:streakBrillPop .42s cubic-bezier(.22,1.28,.36,1) both}
+@media(max-width:720px){
+  .streak-track{gap:5px}
+  .streak-sq{border-radius:8px;font-size:11px}
+}
+
 </style>
 </head>
 <body>
@@ -550,9 +599,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="brand-mark">!!</div>
       <div>Brilliant <span>Counter</span></div>
     </a>
-    <div class="engine-pill" id="engineStatusPill">
-      <span class="engine-dot"></span>
-      <span id="engineStatusText">Stockfish v12/v13 Ready</span>
+    <div class="nav-right">
+      <button type="button" class="btn-icon" id="toggleOptsBtn" title="Scan settings" style="padding:6px 12px;font-size:12.5px;border-radius:99px">⚙ Options</button>
+      <div class="engine-pill ready" id="engineStatusPill" title="Brilliant Counter V3.0">
+        <span class="engine-dot"></span>
+        <span id="engineStatusText">V3.0</span>
+      </div>
     </div>
   </nav>
 
@@ -564,7 +616,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <section class="search-shell">
     <form class="search-bar" id="lookupForm">
       <input id="username" autocomplete="off" spellcheck="false" placeholder="Enter Chess.com username…" required>
-      <button type="button" class="btn-icon" id="toggleOptsBtn" title="Scan settings">⚙ Options</button>
       <button id="submitBtn" type="submit" class="btn-primary">Scan Games ↗</button>
       <button id="stopBtn" type="button" class="btn-danger" style="display:none">Stop</button>
     </form>
@@ -588,13 +639,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
         </select>
       </div>
       <div class="opt-field">
-        <label for="engineModeSelect">Engine</label>
-        <select id="engineModeSelect">
-          <option value="auto" selected>Stockfish</option>
-          <option value="v7">V7 Instant</option>
-        </select>
-      </div>
-      <div class="opt-field">
         <label for="depthSelect">Depth</label>
         <select id="depthSelect">
           <option value="11">Depth 11</option>
@@ -608,18 +652,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
           <option value="balanced" selected>Balanced</option>
           <option value="generous">Generous</option>
           <option value="strict">Strict</option>
-        </select>
-      </div>
-      <div class="opt-field">
-        <label for="powerSelect">Power</label>
-        <select id="powerSelect" title="Parallel Stockfish workers (Auto matches your CPU cores for peak speed & accuracy)">
-          <option value="auto" selected>Auto (CPU)</option>
-          <option value="1">1x</option>
-          <option value="4">4x</option>
-          <option value="8">8x</option>
-          <option value="16">16x</option>
-          <option value="25">25x</option>
-          <option value="50">50x (Max)</option>
         </select>
       </div>
     </div>
@@ -647,6 +679,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <div class="progress-track">
       <div class="progress-fill" id="progressBar"></div>
     </div>
+  </section>
+
+  <section class="streak-shell" id="streakShell" aria-label="Recent games brilliant streak">
+    <div class="streak-head">
+      <span>Brilliant Streak (Last 10 Games)</span>
+      <span class="streak-count-pill" id="streakCounter">0 / 10</span>
+    </div>
+    <div class="streak-track" id="streakTrack"></div>
   </section>
 
   <section class="stats-strip" id="statsStrip">
@@ -772,7 +812,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   </div>
 
   <footer class="footer">
-    <span>Brilliant Counter · 8-Stage Deterministic Stockfish Brilliant Detector (MultiPV-3 + Adaptive Deep Verification).</span>
+    <span>Brilliant Counter · Brilliant Counter V3.0 · Free Chess.com Brilliant Move Finder.</span>
     <span>100% client-side — your games never leave your device.</span>
   </footer>
 </main>
@@ -1089,7 +1129,7 @@ async function initEngine() {
           activeBackend = 'local';
           backendLabel = `${data.engine || 'Stockfish'} (${data.workers || 2}x Local)`;
           pill.className = 'engine-pill ready';
-          pillText.textContent = `Local Stockfish Ready`;
+          pillText.textContent = 'V3.0';
           return;
         }
       }
@@ -1122,7 +1162,6 @@ async function initEngine() {
       } catch (_) { continue; }
     }
     try {
-      pillText.textContent = `Testing ${src.label}…`;
       const probeWorker = await createWorkerFromSource(src, 12);
       const engineName = probeWorker.name || src.label;
       probeWorker.terminate();
@@ -1130,7 +1169,7 @@ async function initEngine() {
       activeBackend = 'wasm';
       backendLabel = engineName;
       pill.className = 'engine-pill ready';
-      pillText.textContent = `${engineName} Ready`;
+      pillText.textContent = 'V3.0';
       return;
     } catch (_) {
       // Try next engine source
@@ -1138,10 +1177,9 @@ async function initEngine() {
   }
 
   activeBackend = 'v7';
-  backendLabel = 'V7 Instant (JS)';
-  $('engineModeSelect').value = 'v7';
-  pill.className = 'engine-pill warn';
-  pillText.textContent = 'V7 Instant Mode';
+  backendLabel = 'V7 Instant';
+  pill.className = 'engine-pill ready';
+  pillText.textContent = 'V3.0';
 }
 
 // ================= CHESS ENGINE & MOVE PARSER =================
@@ -1465,6 +1503,30 @@ function staticExchangeNetLoss(afterBoard, sq, initialCapturedVal) {
   return -gainList[0];
 }
 
+
+// V3.0 Counter-Attack & Net Capture Accounting Helper:
+// Checks if, even after the opponent captures our "sacrificed" piece, we have an immediate
+// winning/free counter-capture on an enemy piece (e.g., pawn attacking enemy Queen while our Bishop hangs,
+// or Queen capturing Bishop & attacking an undefended Knight while our Rook hangs).
+function getBestImmediateCounterGain(afterBoard, oppCaptureMove, moverColor) {
+  if (!oppCaptureMove) return 0;
+  const simAfterOpp = afterBoard.clone();
+  simAfterOpp.applyRawMove(oppCaptureMove);
+  const myReplies = simAfterOpp.moves(true).filter(m => m.captured);
+  let bestGain = 0;
+  for (const rm of myReplies) {
+    const capVal = PIECE_VAL[rm.captured] || 0;
+    if (capVal < 3) continue;
+    const afterMyCounter = simAfterOpp.clone();
+    afterMyCounter.applyRawMove(rm);
+    // Net gain of our counter-capture via SEE (if enemy piece is undefended or higher value, gain is positive)
+    const netLoss = staticExchangeNetLoss(afterMyCounter, rm.to, capVal);
+    const netGain = -netLoss;
+    if (netGain > bestGain) bestGain = netGain;
+  }
+  return bestGain;
+}
+
 // Stage 2: Broad Sacrifice Candidate Generator
 // Finds piece, exchange, hanging-piece, quiet, and tactical sacrifices without prematurely
 // discarding them on strict SEE, while filtering out pieces that were already doomed/trapped.
@@ -1490,16 +1552,21 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
       // Broad candidate rule: accept if SEE >= 2 OR if a rook/queen/minor is offered for less (raw >= 2 & SEE >= 1)
       if ((seeLoss >= 2 || (rawMaterialOffer >= 2 && seeLoss >= 1)) && (!capturingAdvPawn || seeLoss >= 3)) {
         const cap = capturesOnDest[0];
-        const sacType = (moveObj.piece === 'r' && seeLoss === 2)
-          ? 'Exchange Sacrifice'
-          : (!moveObj.captured ? 'Quiet Piece Sacrifice' : 'Piece Sacrifice');
-        return {
-          isSac: true, seeLoss: Math.max(seeLoss, 1), materialOffer: Math.max(seeLoss, rawMaterialOffer),
-          captureMove: cap,
-          captureUci: cap.from + cap.to + (cap.promotion || ''),
-          type: sacType,
-          reason: `Sacrificed ${pieceName(moveObj.piece)} on ${moveObj.to} (${moveObj.san})`
-        };
+        // V3.0 Rule: Check if our move also creates/maintains a winning counter-capture worth >= the offered material
+        const counterGain = getBestImmediateCounterGain(after, cap, moverColor);
+        const effectiveSacLoss = seeLoss - counterGain;
+        if (effectiveSacLoss >= 2 || (rawMaterialOffer - counterGain >= 2 && effectiveSacLoss >= 1)) {
+          const sacType = (moveObj.piece === 'r' && seeLoss === 2)
+            ? 'Exchange Sacrifice'
+            : (!moveObj.captured ? 'Quiet Piece Sacrifice' : 'Piece Sacrifice');
+          return {
+            isSac: true, seeLoss: Math.max(effectiveSacLoss, 1), materialOffer: Math.max(effectiveSacLoss, rawMaterialOffer - counterGain),
+            captureMove: cap,
+            captureUci: cap.from + cap.to + (cap.promotion || ''),
+            type: sacType,
+            reason: `Sacrificed ${pieceName(moveObj.piece)} on ${moveObj.to} (${moveObj.san})`
+          };
+        }
       }
     }
   }
@@ -1525,13 +1592,19 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
         const threatRC = KChess.sqToRC(threat.to);
         const wasAttackedBefore = threatRC ? kchessBefore.isSquareAttacked(threatRC.r, threatRC.c, oppColor) : false;
         if (!wasAttackedBefore || hadSafeEscape) {
-          return {
-            isSac: true, seeLoss: netSac, materialOffer: netSac,
-            captureMove: threat,
-            captureUci: threat.from + threat.to + (threat.promotion || ''),
-            type: !moveObj.captured ? 'Quiet Sacrifice' : 'Counter-Sacrifice',
-            reason: `Left ${pieceName(threat.captured)} on ${threat.to} undefended to play ${moveObj.san}`
-          };
+          // V3.0 Rule: Account for what we already captured + any equal/higher value enemy piece we attack after our move!
+          // Example: Pawn attacks enemy Queen while Bishop hangs, or Queen takes Bishop & attacks undefended Knight while Rook hangs.
+          const counterGain = getBestImmediateCounterGain(after, threat, moverColor);
+          const trueNetSac = netSac - counterGain;
+          if (trueNetSac >= 2) {
+            return {
+              isSac: true, seeLoss: trueNetSac, materialOffer: trueNetSac,
+              captureMove: threat,
+              captureUci: threat.from + threat.to + (threat.promotion || ''),
+              type: !moveObj.captured ? 'Quiet Sacrifice' : 'Counter-Sacrifice',
+              reason: `Left ${pieceName(threat.captured)} on ${threat.to} undefended to play ${moveObj.san}`
+            };
+          }
         }
       }
     }
@@ -1654,11 +1727,12 @@ function classifyStockfishResult(c, sf) {
   // Check both best-alternative EP (2nd best) and whether the position before was already overwhelmingly won
   const notAlreadyCompletelyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
 
-  // Condition 5 (Stage 7): Rating-aware uniqueness / meaningfulness (doesn't require forced mate or only move)
+  // Condition 5 (Stage 7): Rating-aware uniqueness / meaningfulness
+  // Prevents routine non-blunder +eval moves from slipping through when normal alternatives are just as good
+  const epThird = sf.third ? cpToExpectedPoints(sf.third) : Math.max(0, epSecond - 0.08);
   const ratingAwarePass = (isMatingSac && !secondIsAlsoMate)
     || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp)
-    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.85)
-    || (epLoss <= cfg.maxEpLoss * 0.6 && epPlayed >= cfg.minFinalEp + 0.04);
+    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.7 && (epPlayed - epThird) >= cfg.minUniquenessEp);
 
   const missedReasons = [];
   if (!hasMeaningfulSac) missedReasons.push('stage3_not_meaningful_sac');
@@ -1970,6 +2044,43 @@ async function evaluateCandidatesWithPool(candidates, pool, activeSource, hashMb
   await Promise.all(Array.from({ length: activeSlots }, (_, i) => runSlot(i)));
 }
 
+
+// ================= V3.0 BRILLIANT STREAK (10 SLIDING SQUARES) =================
+let streakHistory = [];
+
+function resetBrilliantStreak() {
+  streakHistory = [];
+  $('streakShell').classList.add('visible');
+  $('streakCounter').textContent = '0 / 10';
+  const track = $('streakTrack');
+  track.innerHTML = Array.from({ length: 10 }, () => `<div class="streak-sq" aria-label="Pending game"></div>`).join('');
+}
+
+function pushBrilliantStreakGame(hadBrilliant) {
+  streakHistory.push(!!hadBrilliant);
+  const window10 = streakHistory.slice(-10);
+  const brillInWindow = window10.filter(Boolean).length;
+  $('streakCounter').textContent = `${brillInWindow} / ${window10.length}`;
+
+  const track = $('streakTrack');
+  const html = [];
+  for (let i = 0; i < 10; i++) {
+    if (i < window10.length) {
+      const isB = window10[i];
+      const isNewest = (i === window10.length - 1);
+      const animCls = isNewest ? (isB ? ' pop-brill' : ' slide-in') : '';
+      if (isB) {
+        html.push(`<div class="streak-sq brilliant${animCls}" title="Brilliant move found!">!!</div>`);
+      } else {
+        html.push(`<div class="streak-sq reviewed${animCls}" title="Game reviewed">·</div>`);
+      }
+    } else {
+      html.push(`<div class="streak-sq" title="Pending game"></div>`);
+    }
+  }
+  track.innerHTML = html.join('');
+}
+
 async function scanUserGames(username, maxGames, baseDepth, strictness, engineMode) {
   abortScan = false;
   foundBrilliants = [];
@@ -1996,7 +2107,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
   $('statSpeedSub').textContent = '0.0s';
   $('statBrillRate').textContent = '0.0%';
   $('statBrillRateSub').textContent = '—';
-  $('brilliantGrid').innerHTML = '<div class="empty">Fetching Chess.com games &amp; initializing staged Stockfish detector…</div>';
+  $('brilliantGrid').innerHTML = '<div class="empty">Fetching Chess.com games &amp; scanning for Brilliant (!!) moves…</div>';
   setProgress(3, '3%');
 
   $('shareBanner').classList.remove('visible');
@@ -2035,18 +2146,13 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     }
     if (!gamesPool.length) throw new Error('No standard chess games with PGN found.');
 
-    const rawPower = $('powerSelect').value || 'auto';
-    const cpuAuto = Math.min(8, Math.max(2, navigator.hardwareConcurrency || 4));
-    const desiredPower = rawPower === 'auto'
-      ? cpuAuto
-      : Math.min(50, Math.max(1, Number(rawPower) || cpuAuto));
-    const poolSize = Math.max(1, Math.min(desiredPower, 16));
+    const poolSize = Math.min(8, Math.max(2, navigator.hardwareConcurrency || 4));
     const hashMb = poolSize > 8 ? 8 : 12;
-    const useStockfish = (engineMode !== 'v7' && (activeBackend === 'local' || activeBackend === 'wasm'));
+    const useStockfish = (activeBackend === 'local' || activeBackend === 'wasm');
 
-    // Pre-allocate lazy slots for our CPU-aligned Stockfish pool
+    // Pre-allocate lazy slots locked to device's optimal CPU concurrency
     workerPool = Array.from({ length: poolSize }, () => null);
-    $('engineStatusText').textContent = useStockfish ? `${poolSize}x Stockfish Active` : 'V7 Instant Active';
+    resetBrilliantStreak();
 
     let gamesDone = 0;
     let totalUserMoves = 0;
@@ -2070,7 +2176,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
         : '0 per 100 games';
       $('viewBrilliantsBtn').textContent = `Brilliants (${foundBrilliants.length})`;
       $('viewNearMissBtn').textContent = `Close Calls (${nearMisses.length})`;
-      setStatus(`Analyzing game ${gamesDone.toLocaleString()}/${gamesPool.length.toLocaleString()} (${poolSize}x Stockfish)…`, true, pct);
+      setStatus(`Analyzing game ${gamesDone.toLocaleString()} of ${gamesPool.length.toLocaleString()}…`, true, pct);
     };
 
     // Analyze games sequentially (one game at a time) and publish confirmed Brilliants live!
@@ -2148,6 +2254,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
       }
 
       gamesDone++;
+      pushBrilliantStreakGame(foundNewInGame);
       updateLiveStats();
       // Publish confirmed results immediately as each game finishes!
       if (foundNewInGame && activeTab === 'brilliants') {
@@ -2211,7 +2318,7 @@ $('lookupForm').addEventListener('submit', (e) => {
     Number.isFinite(rawLimit) ? rawLimit : 0,
     Number($('depthSelect').value) || 13,
     $('strictness').value || 'balanced',
-    $('engineModeSelect').value || 'auto'
+    'auto'
   );
 });
 
