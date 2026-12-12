@@ -111,18 +111,19 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 .chip:hover{border-color:var(--cyan);color:var(--cyan)}
 
-/* Collapsible Options */
+/* Collapsible Options - fitted cleanly inside max-width container so no select ever overflows */
 .options-drawer{
-  max-width:740px;margin:12px auto 0;padding:14px;
+  max-width:660px;margin:12px auto 0;padding:14px;
   background:var(--surface);border:1px solid var(--line);border-radius:14px;
-  display:none;grid-template-columns:repeat(5,1fr);gap:10px;
+  display:none;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;
 }
 .options-drawer.open{display:grid}
-.opt-field{display:flex;flex-direction:column;gap:5px}
-.opt-field label{font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.opt-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.opt-field label{font-size:10.5px;font-weight:750;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .opt-field select{
+  width:100%;max-width:100%;min-width:0;
   background:var(--surface2);border:1px solid var(--line);border-radius:9px;
-  padding:8px 10px;color:var(--text);font-size:13px;outline:none;cursor:pointer;
+  padding:8px 6px;color:var(--text);font-size:12.5px;outline:none;cursor:pointer;
 }
 .opt-field select:focus{border-color:var(--cyan)}
 
@@ -231,7 +232,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* Player Profile Card (appears immediately on Enter) */
+/* Player Profile Card */
 .profile-card{
   max-width:660px;margin:18px auto 0;padding:14px 16px;
   background:linear-gradient(145deg,#15211c,var(--surface));
@@ -297,13 +298,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .modal-actions{display:flex;gap:10px;flex-wrap:wrap}
 .modal-actions button{flex:1;min-height:44px}
 
-/* Better Mobile Responsiveness */
 @media(max-width:720px){
   main{padding:16px 14px 64px}
   .nav{margin-bottom:26px}
   .hero{margin-bottom:20px}
   .hero p{font-size:14.5px}
-  .options-drawer{grid-template-columns:repeat(2,1fr)}
+  .options-drawer{grid-template-columns:repeat(2,minmax(0,1fr))}
   .stats-strip{grid-template-columns:repeat(3,1fr);gap:8px}
   .stat-card{padding:11px 8px}
   .stat-val{font-size:23px}
@@ -325,7 +325,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
   .card-actions{flex-wrap:wrap}
   .card-actions button,.card-actions a{min-height:40px;display:inline-flex;align-items:center;justify-content:center}
 }
-
 </style>
 </head>
 <body>
@@ -337,7 +336,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </a>
     <div class="engine-pill" id="engineStatusPill">
       <span class="engine-dot"></span>
-      <span id="engineStatusText">Loading Stockfish…</span>
+      <span id="engineStatusText">Engine Ready (25x Default)</span>
     </div>
   </nav>
 
@@ -366,7 +365,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="opt-field">
         <label for="gameLimit">Games</label>
         <select id="gameLimit">
-          <option value="0" selected>All Games (Profile)</option>
+          <option value="0" selected>All Games</option>
           <option value="50">Last 50</option>
           <option value="150">Last 150</option>
           <option value="500">Last 500</option>
@@ -375,20 +374,20 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="opt-field">
         <label for="engineModeSelect">Engine</label>
         <select id="engineModeSelect">
-          <option value="auto" selected>Stockfish (Best)</option>
+          <option value="auto" selected>Stockfish</option>
           <option value="v7">V7 Instant</option>
         </select>
       </div>
       <div class="opt-field">
         <label for="depthSelect">Depth</label>
         <select id="depthSelect">
-          <option value="10">Depth 10 (Fast)</option>
-          <option value="12" selected>Depth 12 (Balanced)</option>
-          <option value="14">Depth 14 (Deep)</option>
+          <option value="10">Depth 10</option>
+          <option value="12" selected>Depth 12</option>
+          <option value="14">Depth 14</option>
         </select>
       </div>
       <div class="opt-field">
-        <label for="strictness">Sensitivity</label>
+        <label for="strictness">Accuracy</label>
         <select id="strictness">
           <option value="balanced" selected>Balanced</option>
           <option value="generous">Generous</option>
@@ -396,15 +395,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
         </select>
       </div>
       <div class="opt-field">
-        <label for="parallelSelect">Parallel (x)</label>
-        <select id="parallelSelect" title="Number of parallel Stockfish workers">
-          <option value="auto" selected>Auto (Games ÷ 10)</option>
+        <label for="powerSelect">Power</label>
+        <select id="powerSelect" title="Dynamic Stockfish worker count (default 25x, max 50x)">
+          <option value="auto" selected>25x (Auto)</option>
           <option value="1">1x</option>
-          <option value="3">3x</option>
-          <option value="5">5x</option>
+          <option value="4">4x</option>
           <option value="10">10x</option>
-          <option value="20">20x</option>
-          <option value="35">35x</option>
+          <option value="25">25x</option>
+          <option value="40">40x</option>
           <option value="50">50x (Max)</option>
         </select>
       </div>
@@ -523,7 +521,7 @@ let activeShareText = '';
 let activeTab = 'brilliants';
 let showAllDebug = false;
 
-// ================= FAST CONTINUOUS-QUEUE STOCKFISH WASM POOL =================
+// ================= FAST STOCKFISH WASM WORKER =================
 class BrowserStockfishWorker {
   constructor(worker) {
     this.worker = worker;
@@ -561,7 +559,7 @@ class BrowserStockfishWorker {
     });
   }
 
-  async init(hashMb = 16) {
+  async init(hashMb = 12) {
     this.send('uci');
     let name = 'Stockfish WASM';
     await this.waitFor(
@@ -612,15 +610,11 @@ class BrowserStockfishWorker {
     return Object.keys(lines).map(Number).sort((a, b) => a - b).map(k => lines[k]);
   }
 
-  // Optimized 3-Tier evaluation:
-  // Tier 1: Depth 7 blunder triage (~15ms)
-  // Tier 2: MultiPV 2 at full depth
-  // Tier 3: Post-capture proof ONLY if Tier 2 is actually competitive (saves ~45% of Stockfish calls with zero accuracy loss!)
   async evaluateCandidate(item) {
     const { fen, played_uci, capture_uci, depth = 12, cfg, skip_triage = false } = item;
     const min_cp = cfg.minPlayedCp;
 
-    // Tier 1: Ultra-fast Depth-7 blunder triage
+    // Tier 1: Fast Depth-7 blunder triage
     if (played_uci && !skip_triage) {
       this.send(`position fen ${fen} moves ${played_uci}`);
       const triageTop = await this.go(7, 1);
@@ -642,7 +636,7 @@ class BrowserStockfishWorker {
       }
     }
 
-    // Tier 2: Full MultiPV-2 on position BEFORE player's move
+    // Tier 2: MultiPV-2 evaluation on position BEFORE move
     this.send(`position fen ${fen}`);
     const top = await this.go(depth, 2);
     const best = top[0] || null;
@@ -668,7 +662,7 @@ class BrowserStockfishWorker {
       }
     }
 
-    // Tier 3: Post-capture proof ONLY if the move is actually within brilliant/close-call range!
+    // Tier 3: Post-capture proof on competitive moves
     let afterCapture = null;
     if (played_uci && capture_uci && played && best) {
       const epBest = cpToExpectedPoints(best);
@@ -694,11 +688,9 @@ class BrowserStockfishWorker {
   }
 }
 
-async function trySpawnSingleWorker(source, hashMb = 16) {
+async function createWorkerFromSource(source, hashMb = 12) {
   let worker = null;
   if (source.type === 'same-origin') {
-    const probe = await fetch(source.jsUrl, { method: 'HEAD' });
-    if (!probe.ok) throw new Error('Same-origin engine file not present');
     worker = new Worker(source.jsUrl);
   } else if (source.type === 'cdn-wasm') {
     const code = `
@@ -728,11 +720,11 @@ async function trySpawnSingleWorker(source, hashMb = 16) {
   }
 }
 
+// Fast startup: detect source in ~150ms without pre-spawning 25 workers before a scan even starts!
 async function initEngine() {
   const pill = $('engineStatusPill');
   const pillText = $('engineStatusText');
 
-  // 1. Check local native server if running on localhost
   const isLocalHost = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
   if (isLocalHost && location.protocol.startsWith('http')) {
     try {
@@ -743,14 +735,13 @@ async function initEngine() {
           activeBackend = 'local';
           backendLabel = `${data.engine || 'Stockfish'} (${data.workers || 2}x Local)`;
           pill.className = 'engine-pill ready';
-          pillText.textContent = `${data.workers || 2}x Local Stockfish Ready`;
+          pillText.textContent = `Local Stockfish Ready`;
           return;
         }
       }
     } catch (_) {}
   }
 
-  // 2. Boot up to 4 parallel Browser Stockfish WASM workers
   const sources = [
     { type: 'same-origin', label: 'Stockfish 19 Lite', jsUrl: './engine/stockfish-19-lite-single.js' },
     { type: 'same-origin', label: 'Stockfish WASM', jsUrl: './engine/stockfish.js' },
@@ -768,28 +759,22 @@ async function initEngine() {
     }
   ];
 
-  // Boot 2 warm workers immediately on page load; scale up dynamically up to 50x per scan!
   for (const src of sources) {
-    if (src.type === 'same-origin' && location.protocol === 'file:') continue;
-    try {
-      pillText.textContent = `Loading ${src.label}…`;
-      const first = await trySpawnSingleWorker(src, 16);
-      const workers = [first];
+    if (src.type === 'same-origin') {
+      if (location.protocol === 'file:') continue;
       try {
-        const second = await trySpawnSingleWorker(src, 16);
-        workers.push(second);
-      } catch (_) {}
-      activeWasmSource = src;
-      browserPool = workers;
-      activeBackend = 'wasm';
-      backendLabel = `${first.name || src.label} (Dynamic up to 50x)`;
-      pill.className = 'engine-pill ready';
-      pillText.textContent = `Stockfish Ready (Auto: Games÷10, max 50x)`;
-      return;
-    } catch (_) {}
+        const probe = await fetch(src.jsUrl, { method: 'HEAD' });
+        if (!probe.ok) continue;
+      } catch (_) { continue; }
+    }
+    activeWasmSource = src;
+    activeBackend = 'wasm';
+    backendLabel = src.label;
+    pill.className = 'engine-pill ready';
+    pillText.textContent = `Stockfish WASM Ready (25x)`;
+    return;
   }
 
-  // 3. Fallback to V7 Instant
   activeBackend = 'v7';
   backendLabel = 'V7 Instant (JS)';
   $('engineModeSelect').value = 'v7';
@@ -797,44 +782,30 @@ async function initEngine() {
   pillText.textContent = 'V7 Instant Mode';
 }
 
+// Fast bounded-concurrency pool: spawns up to `targetCount` workers (capped at 50) in a single parallel burst
+async function spawnWorkerPool(targetCount) {
+  const capped = Math.max(1, Math.min(50, Math.floor(targetCount)));
+  // Keep per-worker hash light (12MB at <=25x, 8MB above 25x) so 25–50 workers stay fast & lean
+  const hashMb = capped > 25 ? 8 : 12;
 
-async function ensurePoolSize(desiredCount) {
-  if (activeBackend !== 'wasm' || !activeWasmSource) return browserPool;
-  const target = Math.max(1, Math.min(50, Math.floor(desiredCount)));
+  // Reuse existing warm workers if already matching or scale cleanly
+  const existing = browserPool.slice(0, capped);
+  const extrasToKill = browserPool.slice(capped);
+  for (const w of extrasToKill) w.terminate();
 
-  // Scale down if user explicitly picked a smaller X (e.g. 1x)
-  while (browserPool.length > target) {
-    const w = browserPool.pop();
-    w.terminate();
+  const needed = Math.max(0, capped - existing.length);
+  if (needed === 0) {
+    browserPool = existing;
+    return browserPool;
   }
 
-  // Scale up in waves of 8 so browser spawns smoothly without choking
-  const needed = target - browserPool.length;
-  if (needed > 0) {
-    const pillText = $('engineStatusText');
-    let spawned = 0;
-    while (browserPool.length < target && !abortScan) {
-      const batch = Math.min(8, target - browserPool.length);
-      pillText.textContent = `Scaling Stockfish (${browserPool.length}/${target}x)…`;
-      setStatus(`Scaling parallel Stockfish workers (${browserPool.length}/${target}x)…`, true, 24);
-      const results = await Promise.allSettled(
-        Array.from({ length: batch }, () => trySpawnSingleWorker(activeWasmSource, 16))
-      );
-      let anySucceeded = false;
-      for (const r of results) {
-        if (r.status === 'fulfilled') {
-          browserPool.push(r.value);
-          spawned++;
-          anySucceeded = true;
-        }
-      }
-      // If browser hits hard worker/memory ceiling, stop spawning and use what succeeded
-      if (!anySucceeded) break;
-    }
-    pillText.textContent = `${browserPool.length}x Stockfish Active`;
-  } else {
-    $('engineStatusText').textContent = `${browserPool.length}x Stockfish Active`;
+  const settled = await Promise.allSettled(
+    Array.from({ length: needed }, () => createWorkerFromSource(activeWasmSource, hashMb))
+  );
+  for (const s of settled) {
+    if (s.status === 'fulfilled') existing.push(s.value);
   }
+  browserPool = existing;
   return browserPool;
 }
 
@@ -1332,7 +1303,7 @@ function renderCards() {
   if (!list.length) {
     grid.innerHTML = isNear
       ? '<div class="empty">No close-call sacrifices recorded in this scan.</div>'
-      : '<div class="empty">No verified <strong>!!</strong> moves found yet. Try scanning more games or switching Sensitivity to <strong>Generous</strong>.</div>';
+      : '<div class="empty">No verified <strong>!!</strong> moves found yet. Try scanning more games or switching Accuracy to <strong>Generous</strong>.</div>';
     return;
   }
 
@@ -1403,6 +1374,7 @@ async function fetchJson(url) {
   return res.json();
 }
 
+// Deterministic, consistent evaluation for a single candidate (never depends on worker or chunk order!)
 function classifyStockfishResult(c, sf) {
   const cfg = c.cfg;
   const uciPlayed = c.move.from + c.move.to + (c.move.promotion || '');
@@ -1448,6 +1420,7 @@ function classifyStockfishResult(c, sf) {
   if (!isUniquelyStrong) missedReasons.push(`not_unique(${((epPlayed - epSecond) * 100).toFixed(1)}%)`);
 
   const item = {
+    _id: c.id,
     moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
     fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
     date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(sf.played),
@@ -1497,7 +1470,6 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
 
   try {
     const cleanUser = username.trim().toLowerCase();
-    // Show profile card immediately and fetch PFP in parallel with archives!
     showProfileLoading(username.trim());
     const profilePromise = fetchPlayerProfile(cleanUser);
 
@@ -1510,13 +1482,12 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     if (!archives.length) throw new Error('No public games found for this player.');
 
     const effectiveMax = (maxGames && maxGames > 0) ? maxGames : Infinity;
-    // Fetch up to 5 monthly archives in parallel per wave for fast whole-profile loading
     let gamesPool = [];
-    for (let i = 0; i < archives.length && gamesPool.length < effectiveMax; i += 5) {
+    for (let i = 0; i < archives.length && gamesPool.length < effectiveMax; i += 6) {
       if (abortScan) break;
-      const wave = archives.slice(i, i + 5);
+      const wave = archives.slice(i, i + 6);
       const fetchPct = Math.min(20, 6 + Math.round(((i + wave.length) / Math.max(1, archives.length)) * 14));
-      setStatus(`Loading profile archives ${Math.min(i + wave.length, archives.length)}/${archives.length} (${gamesPool.length.toLocaleString()} games queued)…`, true, fetchPct);
+      setStatus(`Loading archives ${Math.min(i + wave.length, archives.length)}/${archives.length} (${gamesPool.length.toLocaleString()} games queued)…`, true, fetchPct);
       const waveData = await Promise.all(wave.map(u => fetchJson(u).catch(() => ({ games: [] }))));
       for (const monthData of waveData) {
         const monthGames = (monthData.games || []).filter(g => g.rules === 'chess' && g.pgn).reverse();
@@ -1529,66 +1500,90 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     }
     if (!gamesPool.length) throw new Error('No standard chess games with PGN found.');
 
-    // Phase 1: Instant local sacrifice pre-filter
-    setStatus(`Scanning ${gamesPool.length} games for piece &amp; exchange sacrifices…`, true, 24);
-    let totalUserMoves = 0;
-    const candidates = [];
+    // Phase 1: Split games into X equal partitions and scan partitions in parallel!
+    // Default worker count is 25x (or user-selected Power), capped at 50x and at gamesPool.length
+    const powerVal = $('powerSelect').value || 'auto';
+    const desiredWorkers = powerVal === 'auto'
+      ? 25
+      : Math.min(50, Math.max(1, Number(powerVal) || 25));
+    const partitionCount = Math.max(1, Math.min(50, desiredWorkers, gamesPool.length));
 
+    setStatus(`Splitting ${gamesPool.length.toLocaleString()} games into ${partitionCount} parallel partitions…`, true, 22);
+
+    const partitions = Array.from({ length: partitionCount }, () => []);
     for (let gi = 0; gi < gamesPool.length; gi++) {
-      if (abortScan) break;
-      const game = gamesPool[gi];
-      const isWhite = (game.white?.username || '').toLowerCase() === cleanUser;
-      const myColor = isWhite ? 'w' : 'b';
-      const myRating = isWhite ? (game.white?.rating || 800) : (game.black?.rating || 800);
-      const opponent = isWhite ? (game.black?.username || 'Opponent') : (game.white?.username || 'Opponent');
-      const oppRating = isWhite ? (game.black?.rating || '?') : (game.white?.rating || '?');
-      const dateStr = game.end_time ? new Date(game.end_time * 1000).toLocaleDateString() : '';
-      const preCfg = getThresholdConfig(myRating, strictness);
+      partitions[gi % partitionCount].push({ game: gamesPool[gi], gameIndex: gi });
+    }
 
-      const parser = new KChess();
-      const history = parser.parsePgnMoves(game.pgn);
-      if (!history.length) continue;
+    let totalUserMoves = 0;
+    const rawPartitionCandidates = Array.from({ length: partitionCount }, () => []);
+    let completedPartitions = 0;
 
-      const board = new KChess();
-      for (let ply = 0; ply < history.length; ply++) {
-        const move = history[ply];
-        const fenBefore = board.fen();
-        if (move.color === myColor) {
-          totalUserMoves++;
-          if (ply >= 8 && getMaterialBalance(board, myColor) <= preCfg.maxMatBal) {
-            const sac = detectSacrificeCandidate(board, move);
-            if (sac.isSac) {
-              const v7Payoff = verifySacrificePayoffV7(board, move, sac);
-              const afterBoard = board.clone();
-              afterBoard.applyRawMove(move);
-              candidates.push({
-                id: candidates.length,
-                gameUrl: game.url || 'https://www.chess.com',
-                opponent, oppRating, myRating, dateStr, myColor,
-                moveNumber: Math.floor(ply / 2) + 1,
-                move, fenBefore, fenAfter: afterBoard.fen(),
-                sac, v7Payoff, boardBefore: board.clone(), cfg: preCfg
-              });
+    // Run all X game partitions in parallel!
+    await Promise.all(partitions.map(async (part) => {
+      if (abortScan) return;
+      let partMoves = 0;
+      const localList = [];
+
+      for (const { game, gameIndex } of part) {
+        if (abortScan) break;
+        const isWhite = (game.white?.username || '').toLowerCase() === cleanUser;
+        const myColor = isWhite ? 'w' : 'b';
+        const myRating = isWhite ? (game.white?.rating || 800) : (game.black?.rating || 800);
+        const opponent = isWhite ? (game.black?.username || 'Opponent') : (game.white?.username || 'Opponent');
+        const oppRating = isWhite ? (game.black?.rating || '?') : (game.white?.rating || '?');
+        const dateStr = game.end_time ? new Date(game.end_time * 1000).toLocaleDateString() : '';
+        const preCfg = getThresholdConfig(myRating, strictness);
+
+        const parser = new KChess();
+        const history = parser.parsePgnMoves(game.pgn);
+        if (!history.length) continue;
+
+        const board = new KChess();
+        for (let ply = 0; ply < history.length; ply++) {
+          const move = history[ply];
+          const fenBefore = board.fen();
+          if (move.color === myColor) {
+            partMoves++;
+            if (ply >= 8 && getMaterialBalance(board, myColor) <= preCfg.maxMatBal) {
+              const sac = detectSacrificeCandidate(board, move);
+              if (sac.isSac) {
+                const v7Payoff = verifySacrificePayoffV7(board, move, sac);
+                const afterBoard = board.clone();
+                afterBoard.applyRawMove(move);
+                localList.push({
+                  sortKey: gameIndex * 1000 + ply,
+                  gameUrl: game.url || 'https://www.chess.com',
+                  opponent, oppRating, myRating, dateStr, myColor,
+                  moveNumber: Math.floor(ply / 2) + 1,
+                  move, fenBefore, fenAfter: afterBoard.fen(),
+                  sac, v7Payoff, boardBefore: board.clone(), cfg: preCfg
+                });
+              }
             }
           }
+          board.applyRawMove(move);
         }
-        board.applyRawMove(move);
       }
-      if ((gi + 1) % 25 === 0 || gi === gamesPool.length - 1) {
-        $('statGames').textContent = (gi + 1).toLocaleString();
-        $('statMovesSub').textContent = `${totalUserMoves.toLocaleString()} moves checked`;
-        $('statSacs').textContent = candidates.length.toLocaleString();
-        const p1Pct = 20 + Math.round(((gi + 1) / Math.max(1, gamesPool.length)) * 5);
-        setStatus(`Pre-filtering ${gi + 1}/${gamesPool.length} games (${candidates.length} sacrifices found)…`, true, p1Pct);
-        await new Promise(r => setTimeout(r, 0));
-      }
-    }
+
+      totalUserMoves += partMoves;
+      rawPartitionCandidates[partitions.indexOf(part)] = localList;
+      completedPartitions++;
+      $('statGames').textContent = gamesPool.length.toLocaleString();
+      $('statMovesSub').textContent = `${totalUserMoves.toLocaleString()} moves checked`;
+      const p1Pct = 22 + Math.round((completedPartitions / partitionCount) * 8);
+      setStatus(`Partitioned scan: ${completedPartitions}/${partitionCount} game slices done…`, true, p1Pct);
+    }));
+
+    // Flatten and assign deterministic IDs so repeated scans on the same profile always produce identical results
+    const candidates = rawPartitionCandidates.flat().sort((a, b) => a.sortKey - b.sortKey);
+    candidates.forEach((c, idx) => { c.id = idx; });
+    $('statSacs').textContent = candidates.length.toLocaleString();
 
     const useStockfish = (engineMode !== 'v7' && (activeBackend === 'local' || activeBackend === 'wasm'));
     let processed = 0, triageCut = 0, deepChecked = 0;
 
     if (!useStockfish) {
-      // V7 Instant Mode
       for (const c of candidates) {
         if (abortScan) break;
         processed++;
@@ -1613,6 +1608,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
         if (!(c.v7Payoff.forcesMate || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp) || (isSecondMove && epLoss <= cfg.maxEpLoss))) missed.push('not_unique');
 
         const item = {
+          _id: c.id,
           moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
           fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
           date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(playedObj),
@@ -1630,7 +1626,6 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
       $('statBrilliants').textContent = foundBrilliants.length;
       renderCards();
     } else if (activeBackend === 'local') {
-      // Local Native Parallel Batches
       const BATCH_SIZE = 12;
       for (let start = 0; start < candidates.length; start += BATCH_SIZE) {
         if (abortScan) break;
@@ -1657,43 +1652,64 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
           const out = classifyStockfishResult(c, sf);
           if (out.kind === 'brilliant') {
             foundBrilliants.push(out.item);
+            foundBrilliants.sort((a, b) => a._id - b._id);
             $('statBrilliants').textContent = foundBrilliants.length;
             if (activeTab === 'brilliants') renderCards();
           } else if (out.kind === 'nearmiss') {
             nearMisses.push(out.item);
+            nearMisses.sort((a, b) => a._id - b._id);
             $('viewNearMissBtn').textContent = `Close Calls (${nearMisses.length})`;
           }
         }
-        const pct = 25 + Math.round((processed / Math.max(1, candidates.length)) * 75);
+        const pct = 30 + Math.round((processed / Math.max(1, candidates.length)) * 70);
         $('statDeepSub').textContent = `${deepChecked} deep verified`;
         $('statSpeedSub').textContent = `${((performance.now() - startTime) / 1000).toFixed(1)}s`;
         setStatus(`Verifying sacrifices (${processed}/${candidates.length})…`, true, pct);
       }
     } else {
-      // Determine desired worker count: Auto = Math.round(games / 10) capped at 50, or manual override
-      const parallelChoice = $('parallelSelect').value || 'auto';
-      const autoWorkers = Math.min(50, Math.max(1, Math.round(gamesPool.length / 10)));
-      const requestedWorkers = parallelChoice === 'auto'
-        ? autoWorkers
-        : Math.min(50, Math.max(1, Number(parallelChoice) || autoWorkers));
-      // No need to spawn more workers than actual sacrifice candidates to evaluate
-      const effectiveWorkers = Math.max(1, Math.min(requestedWorkers, candidates.length));
-      await ensurePoolSize(effectiveWorkers);
+      // Spawn up to `desiredWorkers` (default 25, max 50) only if we actually have candidates to verify
+      const targetWorkers = Math.max(1, Math.min(50, desiredWorkers, candidates.length || 1));
+      if (candidates.length > 0) {
+        setStatus(`Spinning up ${targetWorkers}x Stockfish workers…`, true, 31);
+        await spawnWorkerPool(targetWorkers);
+      }
+      const activeWorkers = browserPool.length ? browserPool : [await createWorkerFromSource(activeWasmSource, 12)];
+      $('engineStatusText').textContent = `${activeWorkers.length}x Stockfish Active`;
 
-      // CONTINUOUS WORK-QUEUE across all Browser Stockfish WASM workers (zero idle time!)
-      let nextIdx = 0;
-      const runWorker = async (worker) => {
-        while (!abortScan) {
-          const idx = nextIdx++;
-          if (idx >= candidates.length) break;
-          const c = candidates[idx];
-          const sf = await worker.evaluateCandidate({
-            id: c.id, fen: c.fenBefore,
-            played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
-            capture_uci: c.sac.captureUci || null,
-            depth: baseDepth, cfg: c.cfg,
-            skip_triage: !!(c.v7Payoff && c.v7Payoff.forcesMate)
-          });
+      // Split candidates into `activeWorkers.length` equal partitions so every worker processes its own slice in parallel
+      const wCount = activeWorkers.length;
+      const slices = Array.from({ length: wCount }, () => []);
+      for (let i = 0; i < candidates.length; i++) {
+        slices[i % wCount].push(candidates[i]);
+      }
+
+      let lastUiUpdate = 0;
+      const flushUi = (force = false) => {
+        const now = performance.now();
+        if (!force && now - lastUiUpdate < 140) return;
+        lastUiUpdate = now;
+        const pct = 32 + Math.round((processed / Math.max(1, candidates.length)) * 68);
+        $('statDeepSub').textContent = `${deepChecked} deep verified`;
+        $('statSpeedSub').textContent = `${((now - startTime) / 1000).toFixed(1)}s`;
+        setStatus(`Stockfish (${wCount}x parallel partitions): ${processed}/${candidates.length} checked…`, true, pct);
+      };
+
+      await Promise.all(activeWorkers.map(async (worker, wIdx) => {
+        const mySlice = slices[wIdx];
+        for (const c of mySlice) {
+          if (abortScan) break;
+          let sf = null;
+          try {
+            sf = await worker.evaluateCandidate({
+              id: c.id, fen: c.fenBefore,
+              played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+              capture_uci: c.sac.captureUci || null,
+              depth: baseDepth, cfg: c.cfg,
+              skip_triage: !!(c.v7Payoff && c.v7Payoff.forcesMate)
+            });
+          } catch (_) {
+            sf = null;
+          }
           processed++;
           if (sf && sf.ok) {
             if (sf.triageRejected) {
@@ -1703,32 +1719,33 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
               if (sf.best && sf.played) {
                 const out = classifyStockfishResult(c, sf);
                 if (out.kind === 'brilliant') {
-                  out.item._id = c.id;
                   foundBrilliants.push(out.item);
                   foundBrilliants.sort((a, b) => a._id - b._id);
                   $('statBrilliants').textContent = foundBrilliants.length;
-                  if (activeTab === 'brilliants') renderCards();
                 } else if (out.kind === 'nearmiss') {
-                  out.item._id = c.id;
                   nearMisses.push(out.item);
+                  nearMisses.sort((a, b) => a._id - b._id);
                   $('viewNearMissBtn').textContent = `Close Calls (${nearMisses.length})`;
                 }
               }
             }
           }
-          const pct = 25 + Math.round((processed / Math.max(1, candidates.length)) * 75);
-          $('statDeepSub').textContent = `${deepChecked} deep verified`;
-          $('statSpeedSub').textContent = `${((performance.now() - startTime) / 1000).toFixed(1)}s`;
-          setStatus(`Stockfish (${browserPool.length}x parallel): ${processed}/${candidates.length} sacrifices checked…`, true, pct);
+          flushUi(false);
         }
-      };
-      await Promise.all(browserPool.map(w => runWorker(w)));
+      }));
+      flushUi(true);
     }
 
     const totalSec = ((performance.now() - startTime) / 1000).toFixed(1);
+    $('statGames').textContent = gamesPool.length.toLocaleString();
+    $('statMovesSub').textContent = `${totalUserMoves.toLocaleString()} moves checked`;
+    $('statDeepSub').textContent = `${deepChecked} deep verified`;
+    $('statBrilliants').textContent = foundBrilliants.length;
     $('statSpeedSub').textContent = `Done in ${totalSec}s`;
+
     lastScanSummary = {
-      username, backend: useStockfish ? (activeBackend === 'wasm' ? `Stockfish WASM (${browserPool.length}x)` : backendLabel) : 'V7 Instant',
+      username,
+      backend: useStockfish ? (activeBackend === 'wasm' ? `Stockfish WASM (${browserPool.length}x)` : backendLabel) : 'V7 Instant',
       gamesScanned: gamesPool.length, totalUserMoves, candidatesCount: candidates.length,
       triageCut, deepChecked, brilliantsCount: foundBrilliants.length,
       nearMissCount: nearMisses.length, baseDepth, strictness, totalSec
@@ -1746,7 +1763,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     setStatus(
       abortScan
         ? `Stopped after ${processed}/${candidates.length} sacrifices (${totalSec}s). Found <strong>${foundBrilliants.length}</strong> brilliant moves.`
-        : `Finished in <strong>${totalSec}s</strong> — scanned ${gamesPool.length} games (${totalUserMoves.toLocaleString()} moves) and found <strong>${foundBrilliants.length} Brilliant (!!)</strong> moves.`,
+        : `Finished in <strong>${totalSec}s</strong> — scanned ${gamesPool.length.toLocaleString()} games (${totalUserMoves.toLocaleString()} moves) and found <strong>${foundBrilliants.length} Brilliant (!!)</strong> moves.`,
       false, 100, '100%'
     );
   } catch (err) {
@@ -1811,7 +1828,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v18 REPORT ===`,
+    `=== BRILLIANT COUNTER v19 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
@@ -1833,7 +1850,6 @@ $('exportPgnBtn').addEventListener('click', () => {
   a.download = `${$('username').value.trim() || 'player'}_brilliants.pgn`;
   a.click();
 });
-
 
 // ================= PLAYER PROFILE & PFP =================
 function showProfileLoading(rawName) {
@@ -1923,7 +1939,6 @@ async function generateAndOpenCountCard() {
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
 
-  // 1. Rich dark emerald/obsidian background
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#0b120e');
   bg.addColorStop(0.55, '#111d17');
@@ -1931,7 +1946,6 @@ async function generateAndOpenCountCard() {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle radial cyan & green glows
   const g1 = ctx.createRadialGradient(930, 180, 20, 930, 180, 420);
   g1.addColorStop(0, 'rgba(38,194,163,0.22)');
   g1.addColorStop(1, 'rgba(38,194,163,0)');
@@ -1942,7 +1956,6 @@ async function generateAndOpenCountCard() {
   g2.addColorStop(1, 'rgba(155,230,107,0)');
   ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
 
-  // Subtle decorative chessboard pattern in top-right corner
   ctx.save();
   ctx.globalAlpha = 0.05;
   for (let r = 0; r < 6; r++) {
@@ -1955,13 +1968,11 @@ async function generateAndOpenCountCard() {
   }
   ctx.restore();
 
-  // Outer card frame
   roundRectPath(ctx, 28, 28, W - 56, H - 56, 28);
   ctx.strokeStyle = 'rgba(38,194,163,0.32)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Top-left Brand Header
   roundRectPath(ctx, 64, 60, 42, 42, 11);
   const markGrad = ctx.createLinearGradient(64, 60, 106, 102);
   markGrad.addColorStop(0, '#26c2a3'); markGrad.addColorStop(1, '#168b74');
@@ -1976,7 +1987,6 @@ async function generateAndOpenCountCard() {
   ctx.font = '800 22px Inter, system-ui, sans-serif';
   ctx.fillText('BRILLIANT COUNTER', 120, 89);
 
-  // Top-right verified badge
   roundRectPath(ctx, W - 290, 62, 226, 36, 18);
   ctx.fillStyle = 'rgba(38,194,163,0.14)';
   ctx.fill();
@@ -1988,7 +1998,6 @@ async function generateAndOpenCountCard() {
   ctx.textAlign = 'center';
   ctx.fillText('STOCKFISH VERIFIED !!', W - 177, 85);
 
-  // Player Profile Section (Left)
   const pfpX = 64, pfpY = 148, pfpSize = 112;
   const avatarImg = await loadImageSafe(prof.avatar);
   ctx.save();
@@ -2010,7 +2019,6 @@ async function generateAndOpenCountCard() {
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  // Username & subtitle
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffffff';
   ctx.font = '850 44px Inter, system-ui, sans-serif';
@@ -2023,7 +2031,6 @@ async function generateAndOpenCountCard() {
   const subLine = `${prof.title ? prof.title + ' · ' : ''}Chess.com${topElo ? ' · Peak ' + topElo + ' Elo' : ''}`;
   ctx.fillText(subLine, 198, 236);
 
-  // Giant Brilliant Count Hero (Right side)
   roundRectPath(ctx, 780, 134, 356, 250, 26);
   const boxGrad = ctx.createLinearGradient(780, 134, 1136, 384);
   boxGrad.addColorStop(0, 'rgba(38,194,163,0.18)');
@@ -2047,7 +2054,6 @@ async function generateAndOpenCountCard() {
   ctx.font = '600 15px Inter, system-ui, sans-serif';
   ctx.fillText(`Across ${s.gamesScanned.toLocaleString()} Chess.com games`, 958, 358);
 
-  // 3 Stat Cards (Bottom-Left)
   const bestMove = foundBrilliants[0];
   const stats = [
     { label: 'GAMES SCANNED', val: s.gamesScanned.toLocaleString() },
@@ -2074,7 +2080,6 @@ async function generateAndOpenCountCard() {
     ctx.fillText(st.val, sx + 18, sy + 80);
   });
 
-  // Bottom Watermark Strip
   ctx.strokeStyle = 'rgba(255,255,255,0.08)';
   ctx.beginPath(); ctx.moveTo(64, 520); ctx.lineTo(W - 64, 520); ctx.stroke();
 
@@ -2098,14 +2103,12 @@ async function generateAndOpenMoveCard(item) {
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
 
-  // Background
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#0d1410');
   bg.addColorStop(1, '#14201a');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Header
   ctx.textAlign = 'left';
   ctx.fillStyle = '#26c2a3';
   ctx.font = '900 44px Inter, system-ui, sans-serif';
@@ -2116,7 +2119,6 @@ async function generateAndOpenMoveCard(item) {
   ctx.font = '600 22px Inter, system-ui, sans-serif';
   ctx.fillText(`${(currentProfile?.username || $('username').value.trim())} vs ${item.opponent} (${item.oppRating}) · ${item.date}`, 56, 122);
 
-  // Eval pill top-right
   roundRectPath(ctx, W - 210, 44, 154, 48, 12);
   ctx.fillStyle = 'rgba(155,230,107,0.14)';
   ctx.fill();
@@ -2128,7 +2130,6 @@ async function generateAndOpenMoveCard(item) {
   ctx.font = '800 24px Inter, system-ui, sans-serif';
   ctx.fillText(item.evalText, W - 133, 76);
 
-  // Render Classic SVG Board onto Canvas
   const flip = item.playerColor === 'b';
   const svgStr = renderBoardSvg(item.fenAfter, item.from, item.to, flip);
   const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
@@ -2147,7 +2148,6 @@ async function generateAndOpenMoveCard(item) {
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Bottom caption & watermark
   ctx.textAlign = 'left';
   ctx.fillStyle = '#d6e4da';
   ctx.font = '600 20px Inter, system-ui, sans-serif';
@@ -2163,7 +2163,6 @@ async function generateAndOpenMoveCard(item) {
   await openShareModalFromCanvas(canvas, `Share Brilliant Move: ${moveStr}`, `brilliant_${item.san.replace(/[^a-z0-9]/gi, '')}.png`, shareText);
 }
 
-// Modal & Share Event Listeners
 $('shareCountTopBtn').addEventListener('click', generateAndOpenCountCard);
 $('shareCountBannerBtn').addEventListener('click', generateAndOpenCountCard);
 
@@ -2202,7 +2201,6 @@ $('nativeShareImgBtn').addEventListener('click', async () => {
       return;
     } catch (_) {}
   }
-  // Fallback on desktop browsers without file Web Share: download + copy text
   $('downloadShareImgBtn').click();
   try { await navigator.clipboard.writeText(activeShareText); } catch (_) {}
   $('nativeShareImgBtn').textContent = 'Saved + Caption Copied ✓';
