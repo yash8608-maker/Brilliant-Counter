@@ -589,7 +589,7 @@ class BrowserStockfishWorker {
     return name;
   }
 
-  async go(depth, multipv, movetimeMs = 900) {
+  async go(depth, multipv, movetimeMs = 1200) {
     if (this.dead) return [];
     if (this.currentMultiPV !== multipv) {
       this.send(`setoption name MultiPV value ${multipv}`);
@@ -611,6 +611,7 @@ class BrowserStockfishWorker {
             const scVal = parseInt(parts[scIdx + 2], 10);
             const pvIdx = parts.indexOf('pv');
             const move = parts[pvIdx + 1];
+            if (!move || Number.isNaN(scVal)) return;
             const isMate = scType === 'mate';
             const cp = isMate
               ? (scVal > 0 ? (10000 - Math.abs(scVal) * 10) : (-10000 + Math.abs(scVal) * 10))
@@ -619,7 +620,7 @@ class BrowserStockfishWorker {
           } catch (_) {}
         }
       },
-      movetimeMs + 2200
+      movetimeMs + 2500
     );
     return Object.keys(lines).map(Number).sort((a, b) => a - b).map(k => lines[k]);
   }
@@ -629,15 +630,15 @@ class BrowserStockfishWorker {
     const { fen, played_uci, capture_uci, depth = 12, cfg, skip_triage = false } = item;
     const min_cp = cfg.minPlayedCp;
 
-    // Tier 1: Fast Depth-7 blunder triage with tight time cap
+    // Tier 1: Fast Depth-7 blunder triage (only reject clear blunders/mates-against)
     if (played_uci && !skip_triage) {
       this.send(`position fen ${fen} moves ${played_uci}`);
-      const triageTop = await this.go(7, 1, 250);
+      const triageTop = await this.go(7, 1, 300);
       if (triageTop.length) {
         const opp = triageTop[0];
         const triageCp = -opp.cp;
         const triageMateIn = opp.mateIn !== null ? -opp.mateIn : null;
-        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 65))) {
+        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 90))) {
           return {
             ok: true,
             id: item.id,
@@ -653,7 +654,7 @@ class BrowserStockfishWorker {
 
     // Tier 2: MultiPV-2 evaluation on position BEFORE move
     this.send(`position fen ${fen}`);
-    const top = await this.go(depth, 2, 950);
+    const top = await this.go(depth, 2, 1100);
     const best = top[0] || null;
     const second = top[1] || null;
 
@@ -662,7 +663,7 @@ class BrowserStockfishWorker {
       played = top.find(e => e.move === played_uci) || null;
       if (!played) {
         this.send(`position fen ${fen} moves ${played_uci}`);
-        const afterTop = await this.go(Math.max(8, depth - 2), 1, 550);
+        const afterTop = await this.go(Math.max(9, depth - 1), 1, 700);
         if (afterTop.length) {
           const opp = afterTop[0];
           played = {
@@ -672,12 +673,12 @@ class BrowserStockfishWorker {
             mateIn: opp.mateIn !== null ? -opp.mateIn : null
           };
         } else if (best) {
-          played = { move: played_uci, cp: best.cp - 80, isMate: false, mateIn: null };
+          played = { move: played_uci, cp: best.cp - 45, isMate: false, mateIn: null };
         }
       }
     }
 
-    // Tier 3: Post-capture proof on competitive moves
+    // Tier 3: Post-capture proof on sound sacrifice moves
     let afterCapture = null;
     if (played_uci && capture_uci && played && best) {
       const epBest = cpToExpectedPoints(best);
@@ -685,12 +686,12 @@ class BrowserStockfishWorker {
       const epLoss = epBest - epPlayed;
       const isGettingMated = played.isMate && (played.mateIn || played.cp) < 0;
       const isCandidate = !isGettingMated
-        && (played.isMate || played.cp >= min_cp)
-        && (best.move === played_uci || epLoss <= cfg.maxEpLoss + 0.03);
+        && (played.isMate || played.cp >= (min_cp - 30))
+        && (best.move === played_uci || epLoss <= cfg.maxEpLoss + 0.045);
 
       if (isCandidate) {
         this.send(`position fen ${fen} moves ${played_uci} ${capture_uci}`);
-        const capTop = await this.go(Math.max(8, depth - 2), 1, 550);
+        const capTop = await this.go(Math.max(9, depth - 1), 1, 700);
         if (capTop.length) afterCapture = capTop[0];
       }
     }
@@ -1297,7 +1298,7 @@ function renderCards() {
   if (!list.length) {
     grid.innerHTML = isNear
       ? '<div class="empty">No close-call sacrifices recorded in this scan.</div>'
-      : '<div class="empty">No verified <strong>!!</strong> moves found yet. Try scanning more games or switching Accuracy to <strong>Generous</strong>.</div>';
+      : `<div class="empty">No verified <strong>!!</strong> moves in this slice yet. Check the <strong>Close Calls (${nearMisses.length})</strong> tab or try <strong>Generous</strong> accuracy.</div>`;
     return;
   }
 
@@ -1393,16 +1394,16 @@ function classifyStockfishResult(c, sf) {
     if (epAfterCap >= 0.85) strongAfterCap = true;
   }
 
-  const isNotBlunder = !isGettingMated && (isMatingSac || epLoss <= 0.032) && (isMatingSac || (sf.played.cp ?? -999) >= cfg.minPlayedCp);
+  const isNotBlunder = !isGettingMated && (isMatingSac || epLoss <= 0.055) && (isMatingSac || (sf.played.cp ?? -999) >= (cfg.minPlayedCp - 25));
   const isTopMove = sf.best.move === uciPlayed;
   const isSecondMove = !!(sf.second && sf.second.move === uciPlayed);
-  const isTopOrNearlyBest = isTopMove || epLoss <= cfg.maxEpLoss;
-  const notBadAfter = epPlayed >= cfg.minFinalEp;
-  const notAlreadyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
+  const isTopOrNearlyBest = isTopMove || epLoss <= (cfg.maxEpLoss + 0.02);
+  const notBadAfter = epPlayed >= (cfg.minFinalEp - 0.04);
+  const notAlreadyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= Math.min(0.985, cfg.maxSecondEp + 0.025));
   const isUniquelyStrong = (isMatingSac && !secondIsAlsoMate)
-    || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp)
-    || (isSecondMove && epLoss <= cfg.maxEpLoss)
-    || (!isTopMove && epLoss <= cfg.maxEpLoss && strongAfterCap && epPlayed >= 0.85);
+    || isTopMove
+    || isSecondMove
+    || (epLoss <= cfg.maxEpLoss + 0.02 && (strongAfterCap || (epPlayed - epSecond) >= 0.01));
 
   const missedReasons = [];
   if (!isNotBlunder) missedReasons.push('blunder_floor');
@@ -1805,7 +1806,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v20 REPORT ===`,
+    `=== BRILLIANT COUNTER v21 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
