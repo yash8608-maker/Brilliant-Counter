@@ -453,6 +453,85 @@ button:disabled{opacity:.45;cursor:not-allowed}
   position:absolute;inset:0;pointer-events:none;z-index:5;
 }
 
+
+/* v26 Interactive Step-by-Step Review Panel (Replaces right side on PC, tailored card on Mobile) */
+.why-modal-box.in-review #whyNormalInfo{display:none}
+.why-modal-box.in-review .replay-controls,
+.why-modal-box.in-review .replay-status{display:none}
+.review-panel{
+  display:none;flex-direction:column;justify-content:space-between;gap:14px;
+  background:linear-gradient(155deg,#14241e,#151c18 65%);
+  border:1px solid rgba(38,194,163,.42);border-radius:16px;padding:18px;
+  min-height:390px;box-shadow:0 12px 32px rgba(0,0,0,.35);
+  animation:fadeSlideIn .22s ease both;
+}
+.why-modal-box.in-review .review-panel{display:flex}
+.review-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.review-step-badge{
+  display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:900;
+  letter-spacing:.09em;text-transform:uppercase;padding:4px 10px;border-radius:99px;
+  background:var(--cyan);color:#061a14;
+}
+.review-step-badge.red{background:#ef6b6b;color:#1e0707}
+.review-step-badge.green{background:var(--green-bright);color:#091a06}
+.review-step-badge.gold{background:var(--gold);color:#1d1404}
+.review-step-count{font-size:12px;font-weight:800;color:var(--muted);font-variant-numeric:tabular-nums}
+.review-body{flex:1;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:6px 0}
+.review-headline{
+  margin:0;font-size:21px;line-height:1.2;font-weight:900;letter-spacing:-.02em;
+  background:linear-gradient(90deg,#ffffff,var(--cyan));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.review-headline.gold{
+  background:linear-gradient(90deg,#fff3cc,var(--gold));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.review-headline.green{
+  background:linear-gradient(90deg,#ecffe0,var(--green-bright));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.review-story{
+  margin:0;font-size:15px;line-height:1.58;color:#e3f0e7;min-height:66px;font-weight:500;
+}
+.review-subnote{
+  font-size:12.5px;color:#93ab9b;background:rgba(0,0,0,.22);border:1px solid var(--line);
+  border-radius:10px;padding:8px 11px;display:none;
+}
+.review-subnote.visible{display:block}
+.review-dots{display:flex;gap:6px;align-items:center;justify-content:center;margin:2px 0}
+.review-dot{
+  width:7px;height:7px;border-radius:99px;background:#2b3b32;transition:all .2s ease;
+}
+.review-dot.active{width:22px;background:var(--cyan)}
+.review-dot.done{background:#4d7d6c}
+.review-nav{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;margin-top:4px}
+.review-nav button{
+  min-height:46px;font-size:14px;font-weight:800;border-radius:12px;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.btn-rev-prev{
+  background:var(--surface2);color:var(--text);border:1px solid var(--line-strong);
+}
+.btn-rev-prev:hover:not(:disabled){border-color:var(--cyan);color:var(--cyan)}
+.btn-rev-next{
+  background:linear-gradient(135deg,var(--cyan),var(--green-bright));color:#061a14;
+}
+.btn-rev-next:hover:not(:disabled){filter:brightness(1.07)}
+
+/* Tailored Mobile UI for Interactive Review */
+@media(max-width:780px){
+  .why-modal-box{padding:14px;gap:10px}
+  .why-modal-box.in-review .why-board-wrap{max-width:340px;margin:0 auto}
+  .why-modal-box.in-review .arrow-legend{justify-content:center;font-size:11px}
+  .review-panel{
+    min-height:auto;padding:14px;gap:10px;border-radius:14px;
+  }
+  .review-headline{font-size:17.5px}
+  .review-story{font-size:13.8px;min-height:52px;line-height:1.48}
+  .review-nav{grid-template-columns:1fr 1.3fr;gap:8px}
+  .review-nav button{min-height:48px;font-size:14px}
+}
+
 </style>
 </head>
 <body>
@@ -637,10 +716,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="why-layout">
         <div class="why-board-col">
           <div class="why-board-wrap" id="whyBoardWrap"></div>
-          <div class="cinematic-caption" id="cinematicCaption">
-            <span class="cinematic-stage-tag" id="cinematicTag">BRILLIANT !!</span>
-            <div class="cinematic-text" id="cinematicText"></div>
-          </div>
           <div class="replay-status">
             <span id="whyMoveLabel">Brilliant Move</span>
             <span id="whyPlyCounter" style="color:var(--cyan);font-weight:800">0 / 0</span>
@@ -659,7 +734,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
             <span class="legend-item"><span class="legend-dot" style="background:#f3cb70"></span>What If / Missed</span>
           </div>
         </div>
-        <div class="why-info-col">
+        <div class="why-info-col" id="whyNormalInfo">
           <div class="why-section">
             <h4>1 · Why It's Brilliant</h4>
             <p id="whyExplainSac"></p>
@@ -675,6 +750,24 @@ button:disabled{opacity:.45;cursor:not-allowed}
           <div class="why-section" style="padding:10px 12px">
             <h4 style="margin-bottom:7px">Game Moves (Click any move to jump)</h4>
             <div class="move-strip" id="whyMoveStrip"></div>
+          </div>
+        </div>
+        <div class="review-panel" id="whyReviewPanel" aria-live="polite">
+          <div class="review-top">
+            <span class="review-step-badge" id="revBadge">SETUP</span>
+            <span class="review-step-count" id="revStepCount">Step 1 / 5</span>
+          </div>
+          <div class="review-body">
+            <h3 class="review-headline" id="revHeadline"></h3>
+            <p class="review-story" id="revStory"></p>
+            <div class="review-subnote" id="revSubnote"></div>
+          </div>
+          <div>
+            <div class="review-dots" id="revDots"></div>
+            <div class="review-nav">
+              <button type="button" class="btn-rev-prev" id="revPrevBtn">◀ Previous</button>
+              <button type="button" class="btn-rev-next" id="revNextBtn">Next ▶</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1820,6 +1913,67 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
   }
 }
 
+
+// ================= LOCAL CACHE (INSTANT CONSISTENT RESULTS) =================
+const SCAN_CACHE_STORAGE_KEY = 'brilliant_counter_v26_cache';
+const MAX_CACHED_PROFILES = 6;
+
+function buildGamesSignature(gamesPool) {
+  if (!gamesPool.length) return 'empty';
+  const first = gamesPool[0];
+  const last = gamesPool[gamesPool.length - 1];
+  const mid = gamesPool[Math.floor(gamesPool.length / 2)];
+  return `${gamesPool.length}|${first?.url || ''}|${first?.end_time || 0}|${mid?.end_time || 0}|${last?.url || ''}|${last?.end_time || 0}`;
+}
+
+function buildScanCacheKey(cleanUser, maxGames, baseDepth, strictness, engineMode) {
+  return `${cleanUser}::${maxGames || 0}::d${baseDepth}::${strictness}::${engineMode}`;
+}
+
+function readScanCacheStore() {
+  try {
+    const raw = localStorage.getItem(SCAN_CACHE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function getCachedScanResult(cacheKey, signature) {
+  const store = readScanCacheStore();
+  const entry = store[cacheKey];
+  if (entry && entry.signature === signature && Array.isArray(entry.brilliants)) {
+    return entry;
+  }
+  return null;
+}
+
+function saveCachedScanResult(cacheKey, signature, payload) {
+  try {
+    const store = readScanCacheStore();
+    store[cacheKey] = {
+      signature,
+      savedAt: Date.now(),
+      ...payload
+    };
+    // Keep only the most recent MAX_CACHED_PROFILES entries
+    const keys = Object.keys(store).sort((a, b) => (store[b].savedAt || 0) - (store[a].savedAt || 0));
+    for (const k of keys.slice(MAX_CACHED_PROFILES)) {
+      delete store[k];
+    }
+    localStorage.setItem(SCAN_CACHE_STORAGE_KEY, JSON.stringify(store));
+  } catch (_) {
+    // If quota exceeded, clear older entries and retry with just this profile
+    try {
+      const minimal = {};
+      minimal[cacheKey] = { signature, savedAt: Date.now(), ...payload };
+      localStorage.setItem(SCAN_CACHE_STORAGE_KEY, JSON.stringify(minimal));
+    } catch (_) {}
+  }
+}
+
 async function scanUserGames(username, maxGames, baseDepth, strictness, engineMode) {
   abortScan = false;
   foundBrilliants = [];
@@ -1884,6 +2038,50 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
       gamesPool = gamesPool.slice(0, effectiveMax);
     }
     if (!gamesPool.length) throw new Error('No standard chess games with PGN found.');
+
+    // Check local cache: if same user, same settings, and exact same games -> instant deterministic results!
+    const gamesSig = buildGamesSignature(gamesPool);
+    const cacheKey = buildScanCacheKey(cleanUser, maxGames, baseDepth, strictness, engineMode);
+    const cached = getCachedScanResult(cacheKey, gamesSig);
+    if (cached && !abortScan) {
+      foundBrilliants = cached.brilliants || [];
+      nearMisses = cached.nearMisses || [];
+      const totalSec = ((performance.now() - startTime) / 1000).toFixed(1);
+      lastScanSummary = {
+        ...(cached.summary || {}),
+        username,
+        totalSec
+      };
+
+      const gCount = cached.summary?.gamesScanned ?? gamesPool.length;
+      const mCount = cached.summary?.totalUserMoves ?? 0;
+      const sCount = cached.summary?.candidatesCount ?? 0;
+      const dCount = cached.summary?.deepChecked ?? 0;
+      const ratePct = gCount > 0 ? ((foundBrilliants.length / gCount) * 100).toFixed(1) : '0.0';
+
+      $('statGames').textContent = gCount.toLocaleString();
+      $('statMovesSub').textContent = `${mCount.toLocaleString()} moves checked`;
+      $('statSacs').textContent = sCount.toLocaleString();
+      $('statDeepSub').textContent = `${dCount} deep verified`;
+      $('statBrilliants').textContent = foundBrilliants.length;
+      $('statSpeedSub').textContent = `Cached (${totalSec}s)`;
+      $('statBrillRate').textContent = `${ratePct}%`;
+      $('statBrillRateSub').textContent = foundBrilliants.length > 0
+        ? `1 in ${Math.max(1, Math.round(gCount / foundBrilliants.length))} games`
+        : '0 per 100 games';
+
+      renderCards();
+      $('shareCountTopBtn').disabled = false;
+      $('shareBannerTitle').textContent = foundBrilliants.length > 0
+        ? `You found ${foundBrilliants.length} Brilliant (!!) move${foundBrilliants.length === 1 ? '' : 's'}!`
+        : `Scanned ${gCount.toLocaleString()} games — share your card!`;
+      $('shareBanner').classList.add('visible');
+      setStatus(
+        `⚡ Instant cache hit in <strong>${totalSec}s</strong> — exact same ${gCount.toLocaleString()} games (${foundBrilliants.length} Brilliant !!).`,
+        false, 100, '100%'
+      );
+      return;
+    }
 
     const desiredPower = Math.min(50, Math.max(1, Number($('powerSelect').value) || 25));
     const partCount = Math.max(1, Math.min(desiredPower, gamesPool.length));
@@ -1975,6 +2173,14 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     };
 
     
+    if (!abortScan) {
+      saveCachedScanResult(cacheKey, gamesSig, {
+        brilliants: foundBrilliants,
+        nearMisses,
+        summary: lastScanSummary
+      });
+    }
+
     $('shareCountTopBtn').disabled = false;
     $('shareBannerTitle').textContent = foundBrilliants.length > 0
       ? `You found ${foundBrilliants.length} Brilliant (!!) move${foundBrilliants.length === 1 ? '' : 's'}!`
@@ -2557,6 +2763,22 @@ $('whyEndBtn').addEventListener('click', () => { stopAnimatedReview(); if (whySt
 
 document.addEventListener('keydown', (e) => {
   if (!$('whyModal').classList.contains('open') || !whyState) return;
+  if (e.key === 'Escape') {
+    stopAnimatedReview();
+    $('whyModal').classList.remove('open');
+    return;
+  }
+  if (inReviewMode) {
+    if (e.key === 'ArrowLeft' && reviewStepIdx > 0) {
+      e.preventDefault();
+      renderReviewStep(reviewStepIdx - 1, false);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (reviewStepIdx < reviewSteps.length - 1) renderReviewStep(reviewStepIdx + 1, true);
+      else { stopAnimatedReview(); renderWhyReplay(); }
+    }
+    return;
+  }
   if (e.key === 'ArrowLeft' && whyState.currentPosIdx > 0) {
     e.preventDefault();
     whyState.currentPosIdx--;
@@ -2565,42 +2787,41 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     whyState.currentPosIdx++;
     renderWhyReplay();
-  } else if (e.key === 'Escape') {
-    $('whyModal').classList.remove('open');
   }
 });
 
 
-// ================= ANIMATED CINEMATIC GAME REVIEW =================
+// ================= INTERACTIVE STEP-BY-STEP REVIEW (WITH CHESS MEMES) =================
 let animRunId = 0;
+let reviewSteps = [];
+let reviewStepIdx = 0;
+let inReviewMode = false;
 
 function stopAnimatedReview() {
   animRunId++;
+  inReviewMode = false;
+  reviewSteps = [];
+  reviewStepIdx = 0;
+  const box = document.querySelector('.why-modal-box');
+  if (box) box.classList.remove('in-review');
   const btn = $('startAnimReviewBtn');
   if (btn) {
     btn.textContent = '▶ Start Review';
     btn.classList.remove('playing');
   }
-  const cap = $('cinematicCaption');
-  if (cap) cap.classList.remove('visible');
 }
 
 function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
-async function typeCinematicText(tag, tagClass, fullText, runId) {
-  const cap = $('cinematicCaption');
-  const tagEl = $('cinematicTag');
-  const textEl = $('cinematicText');
-  cap.classList.add('visible');
-  tagEl.textContent = tag;
-  tagEl.className = 'cinematic-stage-tag' + (tagClass ? ' ' + tagClass : '');
-  textEl.textContent = '';
+async function typeReviewStory(fullText, runId) {
+  const el = $('revStory');
+  el.textContent = '';
   for (let i = 0; i < fullText.length; i++) {
     if (runId !== animRunId) return false;
-    textEl.textContent += fullText[i];
-    await sleep(16);
+    el.textContent += fullText[i];
+    await sleep(14);
   }
   return runId === animRunId;
 }
@@ -2616,7 +2837,6 @@ async function animatePieceGlide(fenBefore, moveObj, flip, runId) {
   if (!movingPiece) return;
   bWithoutPiece.board[f.r][f.c] = null;
 
-  // Render board without the moving piece
   wrap.innerHTML = renderBoardSvg(bWithoutPiece.fen(), moveObj.from, null, flip, [], false, false);
 
   const sqSize = 45, total = sqSize * 8;
@@ -2628,33 +2848,71 @@ async function animatePieceGlide(fenBefore, moveObj, flip, runId) {
   const layer = document.createElement('div');
   layer.className = 'glide-piece-layer';
   layer.innerHTML = `<svg viewBox="0 0 ${total} ${total}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">`
-    + `<g id="glidingPieceG" style="transform:translate(${x1}px,${y1}px);transition:transform 0.44s cubic-bezier(.22,1,.36,1)">`
+    + `<g id="glidingPieceG" style="transform:translate(${x1}px,${y1}px);transition:transform 0.42s cubic-bezier(.22,1,.36,1)">`
     + renderVectorPiece(movingPiece.color, movingPiece.type, 0, 0, sqSize)
     + `</g></svg>`;
   wrap.appendChild(layer);
 
-  // Trigger CSS transition on next frame
-  await sleep(30);
+  await sleep(28);
   if (runId !== animRunId) return;
   const gEl = layer.querySelector('#glidingPieceG');
   if (gEl) gEl.style.transform = `translate(${x2}px,${y2}px)`;
-  await sleep(460);
+  await sleep(440);
 }
 
-// Finds if the player had an even stronger tactical follow-up (e.g. mate or winning capture) on their next turn
+// Context-aware famous chess sacrifice meme / edit lines
+function getMemeSacrificeLine(item, brillMove) {
+  const san = item.san || '';
+  const pieceType = brillMove?.piece || (san.startsWith('R') ? 'r' : san.startsWith('Q') ? 'q' : san.startsWith('B') ? 'b' : san.startsWith('N') ? 'n' : 'p');
+  const isHidden = (item.sacType || '').toLowerCase().includes('hidden') || (item.sacType || '').toLowerCase().includes('counter');
+
+  if (isHidden) {
+    return {
+      headline: '"Call an ambulance… but not for me!"',
+      story: `You didn't even move the hanging piece — you ignored the threat and slammed ${item.moveNumber}. ${san}!! onto the board. Pure Mikhail Tal energy.`
+    };
+  }
+  if (pieceType === 'r') {
+    return {
+      headline: 'AND HE SACRIFICES… THE ROOOOK!!',
+      story: `GothamChess would literally fall out of his chair for ${item.moveNumber}. ${san}!! You threw the rook straight into the fire and Stockfish loves it (${item.evalText}).`
+    };
+  }
+  if (pieceType === 'q') {
+    return {
+      headline: '"Oh no, my Queen!!" 💀',
+      story: `Full Eric Rosen mode — ${item.moveNumber}. ${san}!! puts the queen on the chopping block and somehow makes your position completely winning (${item.evalText}).`
+    };
+  }
+  if (pieceType === 'b') {
+    return {
+      headline: 'SNIPER BISHOP GOES NUCLEAR!! 🎯',
+      story: `From across the board, ${item.moveNumber}. ${san}!! blows the position wide open. Looks like a mouse-slip, turns out to be a ${item.evalText} masterpiece.`
+    };
+  }
+  if (pieceType === 'n') {
+    return {
+      headline: 'THE HORSEY GOES FULL KAMIKAZE!! 🐴',
+      story: `Nobody ever sees the knight coming — ${item.moveNumber}. ${san}!! jumps straight into enemy territory and flips the whole board (${item.evalText}).`
+    };
+  }
+  return {
+    headline: 'THE DOUBLE EXCLAM!! (!!)',
+    story: `Ice cold — ${item.moveNumber}. ${san}!! sacrifices material on purpose and still keeps a crushing ${item.evalText} evaluation.`
+  };
+}
+
 function findMissedPossibility(item, moves, brillPly) {
   const oppReply = moves[brillPly + 1];
   const myNext = moves[brillPly + 2];
   const capSq = uciToSquares(item.captureUci);
 
-  // Case A: Opponent declined the sacrifice in the real game -> show what happens if they took it!
   if (capSq && (!oppReply || oppReply.from !== capSq.from || oppReply.to !== capSq.to)) {
     const afterBrill = new KChess(item.fenAfter);
     const legalOpp = afterBrill.moves(true);
     const capMove = legalOpp.find(m => m.from === capSq.from && m.to === capSq.to);
     if (capMove) {
       afterBrill.applyRawMove(capMove);
-      // Find best immediate punishing reply (mate or highest-value capture/check)
       const myReplies = afterBrill.moves(true);
       let bestPunish = null, bestScore = -99999;
       for (const rm of myReplies) {
@@ -2671,14 +2929,14 @@ function findMissedPossibility(item, moves, brillPly) {
         fenAfterCap: afterBrill.fen(),
         capMove,
         punishMove: bestPunish,
+        headline: bestScore >= 99999 ? 'What if they took? Instant Checkmate. ☠️' : 'What if they actually took the bait?',
         text: bestPunish
-          ? `What if ${item.opponent} had accepted the sacrifice (${capSq.from}→${capSq.to})? You would punish immediately with ${bestPunish.from}→${bestPunish.to} (${item.afterCapEvalText})!`
-          : `What if ${item.opponent} had taken the offered piece (${capSq.from}→${capSq.to})? They would still be completely busted (${item.afterCapEvalText}).`
+          ? `${item.opponent} chickened out and didn't take on ${capSq.to}. If they had played ${capSq.from}→${capSq.to}, you would've punished them immediately with ${bestPunish.from}→${bestPunish.to} (${item.afterCapEvalText})!`
+          : `${item.opponent} declined the gift — and for good reason. Taking on ${capSq.to} leaves them completely busted (${item.afterCapEvalText}).`
       };
     }
   }
 
-  // Case B: Opponent took (or game continued) -> check if player missed a mate-in-1 or bigger tactic on their next move
   if (oppReply && myNext) {
     const bAfterOpp = new KChess(item.fenAfter);
     bAfterOpp.applyRawMove(oppReply);
@@ -2698,129 +2956,253 @@ function findMissedPossibility(item, moves, brillPly) {
         fenBeforeFollowup: bAfterOpp.fen(),
         altMove: bestAlt,
         playedMove: myNext,
+        headline: bestAltScore >= 99999 ? 'Wait… you had Mate in 1 right after! 👀' : 'Ooh, there was an even spicier follow-up!',
         text: bestAltScore >= 99999
-          ? `Missed opportunity! After ${oppReply.san}, you played ${myNext.san}, but ${bestAlt.from}→${bestAlt.to} was an immediate checkmate!`
-          : `Alternative line: after ${oppReply.san}, you played ${myNext.san}, while ${bestAlt.from}→${bestAlt.to} was another sharp tactical strike.`
+          ? `After ${oppReply.san}, you went with ${myNext.san} — still cool, but ${bestAlt.from}→${bestAlt.to} was an instant checkmate on the spot!`
+          : `After ${oppReply.san}, you played ${myNext.san}, while ${bestAlt.from}→${bestAlt.to} (gold arrow) was an even sharper tactical strike.`
       };
     }
   }
   return null;
 }
 
-async function startAnimatedReview() {
+function buildReviewSteps(state) {
+  const { item, moves, fens, brillPly, brillPosIdx } = state;
+  const brillMove = moves[brillPly] || { from: item.from, to: item.to, san: item.san };
+  const steps = [];
+
+  // Step 1: Setup right before the Brilliant
+  steps.push({
+    badge: 'THE MOMENT',
+    badgeClass: '',
+    headline: `Pause the clock on move ${item.moveNumber}…`,
+    headlineClass: '',
+    story: `Most players here would play something boring and safe against ${item.opponent}. You saw something way nastier.`,
+    subnote: `Hit Next ▶ to watch your Brilliant (!!) unfold.`,
+    fen: item.fenBefore,
+    fromSq: brillPly > 0 ? moves[brillPly - 1].from : null,
+    toSq: brillPly > 0 ? moves[brillPly - 1].to : null,
+    arrows: [],
+    showBadge: false,
+    glide: null
+  });
+
+  // Step 2: The Brilliant Move (glides piece + pops !! + draws Cyan arrow + meme line!)
+  const meme = getMemeSacrificeLine(item, brillMove);
+  const epDiff = Math.max(0, (item.epPlayed - item.epSecond) * 100).toFixed(1);
+  steps.push({
+    badge: 'BRILLIANT !!',
+    badgeClass: '',
+    headline: meme.headline,
+    headlineClass: '',
+    story: meme.story,
+    subnote: `${item.sacType} · Eval ${item.evalText} (+${epDiff}% better than the 2nd-best move)`,
+    fen: item.fenAfter,
+    fromSq: item.from,
+    toSq: item.to,
+    arrows: [{ from: item.from, to: item.to, color: '#26c2a3', opacity: 0.92, animate: true }],
+    showBadge: true,
+    animateBadge: true,
+    glide: { fenBefore: item.fenBefore, move: brillMove }
+  });
+
+  // Step 3: Offered Capture / Why Taking Fails
+  const capSq = uciToSquares(item.captureUci);
+  if (capSq) {
+    const isMateCap = item.afterCapEvalText && item.afterCapEvalText.startsWith('#');
+    steps.push({
+      badge: 'THE TRAP',
+      badgeClass: 'red',
+      headline: isMateCap ? `Touch that piece and it's ${item.afterCapEvalText}! ☠️` : 'Looks free… definitely NOT free.',
+      headlineClass: '',
+      story: isMateCap
+        ? `The red arrow shows the "free" piece you offered on ${capSq.to}. If ${item.opponent} gets greedy and plays ${capSq.from}→${capSq.to}, it's forced checkmate (${item.afterCapEvalText})!`
+        : `The red arrow shows the piece hanging on ${capSq.to}. Stockfish checked ${capSq.from}→${capSq.to} and confirmed taking it just hands you a crushing ${item.afterCapEvalText} advantage.`,
+      subnote: `If opponent takes (${capSq.from}→${capSq.to}) → Eval stays ${item.afterCapEvalText}`,
+      fen: item.fenAfter,
+      fromSq: item.from,
+      toSq: item.to,
+      arrows: [
+        { from: item.from, to: item.to, color: '#26c2a3', opacity: 0.55, animate: false },
+        { from: capSq.from, to: capSq.to, color: '#ef6b6b', opacity: 0.95, animate: true }
+      ],
+      showBadge: true,
+      animateBadge: false,
+      glide: null
+    });
+  }
+
+  // Step 4..N: Actual Game Continuation (up to 4 moves after Brilliant)
+  const maxFollow = Math.min(moves.length - 1, brillPly + 4);
+  for (let p = brillPly + 1; p <= maxFollow; p++) {
+    const m = moves[p];
+    const num = Math.floor(p / 2) + 1;
+    const prefix = m.color === 'b' ? `${num}...` : `${num}. `;
+    const isMine = m.color === item.playerColor;
+    const isFirstOppReply = p === brillPly + 1;
+    const tookBait = isFirstOppReply && capSq && m.from === capSq.from && m.to === capSq.to;
+
+    let headline = isMine ? `You followed up with ${prefix}${m.san}` : `${item.opponent} played ${prefix}${m.san}`;
+    let story = isMine
+      ? `Keeping the pressure cranked up — you played ${prefix}${m.san} right after.`
+      : `In the real game, ${item.opponent} responded with ${prefix}${m.san}.`;
+
+    if (tookBait) {
+      headline = `Bro actually took the bait!! (${prefix}${m.san}) 🎣`;
+      story = `${item.opponent} couldn't resist and grabbed the sacrificed piece with ${prefix}${m.san}. Exactly what you wanted!`;
+    } else if (isFirstOppReply && capSq) {
+      headline = `${item.opponent} said "nah I'm good" (${prefix}${m.san})`;
+      story = `They smelled the trap and declined the sacrifice with ${prefix}${m.san} instead of taking on ${capSq.to}.`;
+    }
+
+    steps.push({
+      badge: isMine ? 'YOUR FOLLOW-UP' : 'OPPONENT REPLY',
+      badgeClass: 'green',
+      headline,
+      headlineClass: 'green',
+      story,
+      subnote: `Move ${p + 1} of ${moves.length} in the actual game`,
+      fen: fens[p + 1],
+      fromSq: m.from,
+      toSq: m.to,
+      arrows: [{ from: m.from, to: m.to, color: '#9be66b', opacity: 0.92, animate: true }],
+      showBadge: false,
+      animateBadge: false,
+      glide: { fenBefore: fens[p], move: m }
+    });
+  }
+
+  // Final Step (Optional): What If / Missed Possibility
+  const whatIf = findMissedPossibility(item, moves, brillPly);
+  if (whatIf) {
+    if (whatIf.type === 'what_if_capture') {
+      const arrows = [{ from: whatIf.capMove.from, to: whatIf.capMove.to, color: '#ef6b6b', opacity: 0.8, animate: true }];
+      if (whatIf.punishMove) {
+        arrows.push({ from: whatIf.punishMove.from, to: whatIf.punishMove.to, color: '#f3cb70', opacity: 0.95, animate: true });
+      }
+      steps.push({
+        badge: 'WHAT IF?',
+        badgeClass: 'gold',
+        headline: whatIf.headline,
+        headlineClass: 'gold',
+        story: whatIf.text,
+        subnote: `Gold arrow = your immediate punishment if they accepted`,
+        fen: whatIf.fenAfterCap,
+        fromSq: whatIf.capMove.from,
+        toSq: whatIf.capMove.to,
+        arrows,
+        showBadge: false,
+        animateBadge: false,
+        glide: null
+      });
+    } else if (whatIf.type === 'missed_followup') {
+      steps.push({
+        badge: 'MISSED LINE',
+        badgeClass: 'gold',
+        headline: whatIf.headline,
+        headlineClass: 'gold',
+        story: whatIf.text,
+        subnote: `Green = what you played · Gold = the stronger tactical option`,
+        fen: whatIf.fenBeforeFollowup,
+        fromSq: whatIf.altMove.from,
+        toSq: whatIf.altMove.to,
+        arrows: [
+          { from: whatIf.playedMove.from, to: whatIf.playedMove.to, color: '#9be66b', opacity: 0.55, animate: false },
+          { from: whatIf.altMove.from, to: whatIf.altMove.to, color: '#f3cb70', opacity: 0.96, animate: true }
+        ],
+        showBadge: false,
+        animateBadge: false,
+        glide: null
+      });
+    }
+  }
+
+  return steps;
+}
+
+async function renderReviewStep(stepIdx, playGlide = true) {
+  if (!whyState || !inReviewMode || !reviewSteps.length) return;
+  const runId = ++animRunId;
+  reviewStepIdx = Math.max(0, Math.min(reviewSteps.length - 1, stepIdx));
+  const step = reviewSteps[reviewStepIdx];
+  const flip = whyState.item.playerColor === 'b';
+
+  // Update header, dots, and Previous/Next button states immediately
+  $('revBadge').textContent = step.badge;
+  $('revBadge').className = 'review-step-badge' + (step.badgeClass ? ' ' + step.badgeClass : '');
+  $('revStepCount').textContent = `Step ${reviewStepIdx + 1} / ${reviewSteps.length}`;
+
+  $('revHeadline').textContent = step.headline;
+  $('revHeadline').className = 'review-headline' + (step.headlineClass ? ' ' + step.headlineClass : '');
+
+  if (step.subnote) {
+    $('revSubnote').textContent = step.subnote;
+    $('revSubnote').classList.add('visible');
+  } else {
+    $('revSubnote').classList.remove('visible');
+  }
+
+  $('revDots').innerHTML = reviewSteps.map((_, i) =>
+    `<span class="review-dot ${i === reviewStepIdx ? 'active' : i < reviewStepIdx ? 'done' : ''}"></span>`
+  ).join('');
+
+  $('revPrevBtn').disabled = reviewStepIdx <= 0;
+  $('revNextBtn').textContent = reviewStepIdx >= reviewSteps.length - 1 ? '✓ Finish Review' : 'Next ▶';
+
+  // Play piece glide if stepping forward onto a move step
+  if (playGlide && step.glide) {
+    $('revStory').textContent = '';
+    await animatePieceGlide(step.glide.fenBefore, step.glide.move, flip, runId);
+    if (runId !== animRunId) return;
+  }
+
+  // Render final board for this step with animated !! badge + self-drawing arrows
+  $('whyBoardWrap').innerHTML = renderBoardSvg(
+    step.fen, step.fromSq, step.toSq, flip, step.arrows, step.showBadge, !!step.animateBadge
+  );
+
+  // Animate casual review text, then STOP and wait for the user to click Next or Previous!
+  await typeReviewStory(step.story, runId);
+}
+
+function startAnimatedReview() {
   if (!whyState) return;
   const btn = $('startAnimReviewBtn');
-  if (btn.classList.contains('playing')) {
+  if (inReviewMode) {
     stopAnimatedReview();
     renderWhyReplay();
     return;
   }
 
-  const runId = ++animRunId;
-  btn.textContent = '⏹ Stop Review';
+  inReviewMode = true;
+  reviewSteps = buildReviewSteps(whyState);
+  reviewStepIdx = 0;
+
+  const box = document.querySelector('.why-modal-box');
+  if (box) box.classList.add('in-review');
+  btn.textContent = '✕ Exit Review';
   btn.classList.add('playing');
 
-  const { item, moves, fens, brillPly, brillPosIdx } = whyState;
-  const flip = item.playerColor === 'b';
-  const brillMove = moves[brillPly] || { from: item.from, to: item.to, san: item.san };
-
-  // STEP 1: Position right before Brilliant move -> Glide piece -> Pop `!!` badge!
-  whyState.currentPosIdx = Math.max(0, brillPosIdx - 1);
-  renderWhyReplay();
-  const ok0 = await typeCinematicText('SETUP', '', `Right before move ${item.moveNumber}… watch what you found here.`, runId);
-  if (!ok0) return;
-  await sleep(450);
-  if (runId !== animRunId) return;
-
-  await animatePieceGlide(item.fenBefore, brillMove, flip, runId);
-  if (runId !== animRunId) return;
-
-  // Land on Brilliant move with animated `!!` badge pop + self-drawing Cyan arrow
-  whyState.currentPosIdx = brillPosIdx;
-  const brillArrows = [{ from: item.from, to: item.to, color: '#26c2a3', opacity: 0.9, animate: true }];
-  $('whyBoardWrap').innerHTML = renderBoardSvg(item.fenAfter, item.from, item.to, flip, brillArrows, true, true);
-  $('whyMoveLabel').innerHTML = `<strong style="color:var(--cyan)">✦ Brilliant: ${escapeHtml(item.moveNumber)}. ${item.playerColor === 'b' ? '...' : ''}${escapeHtml(item.san)} !!</strong>`;
-  $('whyPlyCounter').textContent = `${brillPosIdx} / ${moves.length}`;
-
-  const ok1 = await typeCinematicText('BRILLIANT !!', '', `${item.moveNumber}. ${item.san}!! — ${item.reason} (Eval: ${item.evalText}).`, runId);
-  if (!ok1) return;
-  await sleep(650);
-  if (runId !== animRunId) return;
-
-  // STEP 2: Draw the red offered-capture arrow on the board
-  const capSq = uciToSquares(item.captureUci);
-  if (capSq) {
-    const bothArrows = [
-      { from: item.from, to: item.to, color: '#26c2a3', opacity: 0.75, animate: false },
-      { from: capSq.from, to: capSq.to, color: '#ef6b6b', opacity: 0.92, animate: true }
-    ];
-    $('whyBoardWrap').innerHTML = renderBoardSvg(item.fenAfter, item.from, item.to, flip, bothArrows, true, false);
-    const capText = (item.afterCapEvalText && item.afterCapEvalText.startsWith('#'))
-      ? `You offered material on ${capSq.to} — if they take (${capSq.from}→${capSq.to}), it's forced checkmate (${item.afterCapEvalText})!`
-      : `You offered material on ${capSq.to} — even if they take (${capSq.from}→${capSq.to}), you stay crushing (${item.afterCapEvalText}).`;
-    const ok2 = await typeCinematicText('THE SACRIFICE', '', capText, runId);
-    if (!ok2) return;
-    await sleep(850);
-    if (runId !== animRunId) return;
-  }
-
-  // STEP 3: Play the next moves from the actual game (up to 4 plies) with glide + self-drawing green arrows
-  const maxFollow = Math.min(moves.length - 1, brillPly + 4);
-  for (let p = brillPly + 1; p <= maxFollow; p++) {
-    if (runId !== animRunId) return;
-    const m = moves[p];
-    const fenBeforeMove = fens[p];
-    const fenAfterMove = fens[p + 1];
-    const num = Math.floor(p / 2) + 1;
-    const prefix = m.color === 'b' ? `${num}...` : `${num}. `;
-    const who = m.color === item.playerColor ? 'You followed up with' : `${item.opponent} replied with`;
-
-    await animatePieceGlide(fenBeforeMove, m, flip, runId);
-    if (runId !== animRunId) return;
-
-    whyState.currentPosIdx = p + 1;
-    const followArrow = [{ from: m.from, to: m.to, color: '#9be66b', opacity: 0.9, animate: true }];
-    $('whyBoardWrap').innerHTML = renderBoardSvg(fenAfterMove, m.from, m.to, flip, followArrow, false, false);
-    $('whyMoveLabel').textContent = `${who} ${prefix}${m.san}`;
-    $('whyPlyCounter').textContent = `${p + 1} / ${moves.length}`;
-
-    const okStep = await typeCinematicText('GAME CONTINUATION', 'green', `${who} ${prefix}${m.san}.`, runId);
-    if (!okStep) return;
-    await sleep(650);
-  }
-
-  // STEP 4: Explore What If / Missed Possibility
-  if (runId !== animRunId) return;
-  const whatIf = findMissedPossibility(item, moves, brillPly);
-  if (whatIf) {
-    if (whatIf.type === 'what_if_capture') {
-      const arrows = [{ from: whatIf.capMove.from, to: whatIf.capMove.to, color: '#ef6b6b', opacity: 0.85, animate: true }];
-      if (whatIf.punishMove) {
-        arrows.push({ from: whatIf.punishMove.from, to: whatIf.punishMove.to, color: '#f3cb70', opacity: 0.95, animate: true });
-      }
-      $('whyBoardWrap').innerHTML = renderBoardSvg(whatIf.fenAfterCap, whatIf.capMove.from, whatIf.capMove.to, flip, arrows, false, false);
-      $('whyMoveLabel').textContent = `What If: ${whatIf.capMove.from}→${whatIf.capMove.to}`;
-      await typeCinematicText('WHAT IF THEY TOOK?', 'gold', whatIf.text, runId);
-      await sleep(1400);
-    } else if (whatIf.type === 'missed_followup') {
-      const arrows = [
-        { from: whatIf.playedMove.from, to: whatIf.playedMove.to, color: '#9be66b', opacity: 0.6, animate: false },
-        { from: whatIf.altMove.from, to: whatIf.altMove.to, color: '#f3cb70', opacity: 0.95, animate: true }
-      ];
-      $('whyBoardWrap').innerHTML = renderBoardSvg(whatIf.fenBeforeFollowup, whatIf.altMove.from, whatIf.altMove.to, flip, arrows, false, false);
-      $('whyMoveLabel').textContent = `Missed Line: ${whatIf.altMove.from}→${whatIf.altMove.to}`;
-      await typeCinematicText('MISSED POSSIBILITY', 'gold', whatIf.text, runId);
-      await sleep(1400);
-    }
-  }
-
-  if (runId === animRunId) {
-    btn.textContent = '↺ Replay Review';
-    btn.classList.remove('playing');
-  }
+  // Start at Step 0 (Setup) and wait for user clicks!
+  renderReviewStep(0, false);
 }
 
 $('startAnimReviewBtn').addEventListener('click', startAnimatedReview);
+
+$('revPrevBtn').addEventListener('click', () => {
+  if (!inReviewMode || reviewStepIdx <= 0) return;
+  renderReviewStep(reviewStepIdx - 1, false);
+});
+
+$('revNextBtn').addEventListener('click', () => {
+  if (!inReviewMode) return;
+  if (reviewStepIdx >= reviewSteps.length - 1) {
+    stopAnimatedReview();
+    renderWhyReplay();
+    return;
+  }
+  renderReviewStep(reviewStepIdx + 1, true);
+});
 
 initEngine().then(() => {
   const presetUser = new URLSearchParams(location.search).get('user');
