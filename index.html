@@ -612,13 +612,13 @@ button:disabled{opacity:.45;cursor:not-allowed}
       </div>
       <div class="opt-field">
         <label for="powerSelect">Power</label>
-        <select id="powerSelect" title="Number of parallel workers (default 25x, max 50x)">
-          <option value="25" selected>25x (Default)</option>
+        <select id="powerSelect" title="Parallel Stockfish workers (Auto matches your CPU cores for peak speed & accuracy)">
+          <option value="auto" selected>Auto (CPU)</option>
           <option value="1">1x</option>
           <option value="4">4x</option>
-          <option value="10">10x</option>
+          <option value="8">8x</option>
+          <option value="16">16x</option>
           <option value="25">25x</option>
-          <option value="40">40x</option>
           <option value="50">50x (Max)</option>
         </select>
       </div>
@@ -872,14 +872,22 @@ class BrowserStockfishWorker {
     return name;
   }
 
-  async go(depth, multipv, movetimeMs = 1500) {
+  async resetSearchState() {
+    if (this.dead) return;
+    this.send('ucinewgame');
+    this.send('isready');
+    await this.waitFor(l => l === 'readyok', null, 6000);
+  }
+
+  // Deterministic fixed-depth search (zero wall-clock movetime jitter)
+  async go(depth, multipv, timeoutMs = 25000) {
     if (this.dead) return [];
     if (this.currentMultiPV !== multipv) {
       this.send(`setoption name MultiPV value ${multipv}`);
       this.currentMultiPV = multipv;
     }
     const lines = {};
-    this.send(`go depth ${depth} movetime ${movetimeMs}`);
+    this.send(`go depth ${depth}`);
     await this.waitFor(
       l => l.startsWith('bestmove') || l === '',
       l => {
@@ -903,26 +911,29 @@ class BrowserStockfishWorker {
           } catch (_) {}
         }
       },
-      movetimeMs + 3500
+      timeoutMs
     );
     return Object.keys(lines).map(Number).sort((a, b) => a - b).map(k => lines[k]);
   }
 
-  // Restored v12/v13 3-Tier evaluation
+  // Deterministic, Accuracy-First 3-Tier evaluation
   async evaluateCandidate(item) {
     if (this.dead) return { ok: false, id: item.id };
     const { fen, played_uci, capture_uci, depth = 13, cfg, skip_triage = false } = item;
     const min_cp = cfg.minPlayedCp;
 
-    // Tier 1: Depth-8 blunder triage on position AFTER played move
+    // Clean transposition table per candidate so results never depend on worker order or prior games
+    await this.resetSearchState();
+
+    // Tier 1: Safe Depth-8 blunder triage (only rejects clear mates-against or huge blunders < min_cp - 180)
     if (played_uci && !skip_triage) {
       this.send(`position fen ${fen} moves ${played_uci}`);
-      const triageTop = await this.go(8, 1, 500);
+      const triageTop = await this.go(8, 1, 12000);
       if (triageTop.length) {
         const opp = triageTop[0];
         const triageCp = -opp.cp;
         const triageMateIn = opp.mateIn !== null ? -opp.mateIn : null;
-        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 65))) {
+        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 180))) {
           return {
             ok: true,
             id: item.id,
@@ -936,9 +947,9 @@ class BrowserStockfishWorker {
       }
     }
 
-    // Tier 2: Full MultiPV-2 evaluation on position BEFORE player's move
+    // Tier 2: Full fixed-depth MultiPV-2 evaluation on position BEFORE player's move
     this.send(`position fen ${fen}`);
-    const top = await this.go(depth, 2, 1600);
+    const top = await this.go(depth, 2, 28000);
     const best = top[0] || null;
     const second = top[1] || null;
 
@@ -946,8 +957,9 @@ class BrowserStockfishWorker {
     if (played_uci) {
       played = top.find(e => e.move === played_uci) || null;
       if (!played) {
+        // Evaluate played move at matching full depth so there is zero depth asymmetry
         this.send(`position fen ${fen} moves ${played_uci}`);
-        const afterTop = await this.go(Math.max(10, depth - 1), 1, 1000);
+        const afterTop = await this.go(depth, 1, 22000);
         if (afterTop.length) {
           const opp = afterTop[0];
           played = {
@@ -962,13 +974,13 @@ class BrowserStockfishWorker {
       }
     }
 
-    // Tier 3: Post-capture verification
+    // Tier 3: Post-capture verification at consistent depth
     let afterCapture = null;
     if (played_uci && capture_uci && played && best) {
       const isGettingMated = played.isMate && (played.mateIn || played.cp) < 0;
       if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 25))) {
         this.send(`position fen ${fen} moves ${played_uci} ${capture_uci}`);
-        const capTop = await this.go(Math.max(10, depth - 2), 1, 900);
+        const capTop = await this.go(Math.max(10, depth - 1), 1, 20000);
         if (capTop.length) afterCapture = capTop[0];
       }
     }
@@ -1826,39 +1838,46 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
                     }
                   } catch (_) {}
                 } else if (activeBackend === 'wasm' && activeWasmSource) {
-                  if (!worker) {
-                    try {
-                      worker = await createWorkerFromSource(activeWasmSource, hashMb);
-                    } catch (_) {
-                      workerFailed = true;
+                  const evalItem = {
+                    id: c.id, fen: c.fenBefore,
+                    played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+                    capture_uci: c.sac.captureUci || null,
+                    depth: baseDepth, cfg,
+                    skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
+                  };
+                  let sf = null;
+                  for (let attempt = 0; attempt < 2; attempt++) {
+                    if (!worker || worker.dead) {
+                      if (worker) { worker.terminate(); worker = null; }
+                      try {
+                        worker = await createWorkerFromSource(activeWasmSource, hashMb);
+                      } catch (_) {
+                        workerFailed = true;
+                        break;
+                      }
                     }
+                    sf = await worker.evaluateCandidate(evalItem);
+                    if (sf && sf.ok) break;
+                    // Worker hung or died on this candidate -> respawn fresh worker and retry once
+                    if (worker) { worker.terminate(); worker = null; }
                   }
-                  if (worker && !worker.dead) {
-                    const sf = await worker.evaluateCandidate({
-                      id: c.id, fen: c.fenBefore,
-                      played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
-                      capture_uci: c.sac.captureUci || null,
-                      depth: baseDepth, cfg,
-                      skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
-                    });
-                    if (sf && sf.ok) {
-                      evaluatedBySf = true;
-                      if (sf.triageRejected) gameCut++;
-                      else {
-                        gameDeep++;
-                        if (sf.best && sf.played) {
-                          const out = classifyStockfishResult(c, sf);
-                          if (out.kind === 'brilliant') gameBrilliants.push(out.item);
-                          else if (out.kind === 'nearmiss') gameNearMisses.push(out.item);
-                        }
+                  if (sf && sf.ok) {
+                    evaluatedBySf = true;
+                    if (sf.triageRejected) gameCut++;
+                    else {
+                      gameDeep++;
+                      if (sf.best && sf.played) {
+                        const out = classifyStockfishResult(c, sf);
+                        if (out.kind === 'brilliant') gameBrilliants.push(out.item);
+                        else if (out.kind === 'nearmiss') gameNearMisses.push(out.item);
                       }
                     }
                   }
                 }
               }
 
-              // Fallback to V7 if V7 mode selected OR if Stockfish worker could not spawn on this device
-              if (!evaluatedBySf) {
+              // Only run V7 when V7 mode is explicitly selected (never silently mix V7 into Stockfish scans!)
+              if (!useStockfish && !evaluatedBySf) {
                 if (!v7Payoff.ok) {
                   gameCut++;
                 } else {
@@ -1910,66 +1929,6 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
   }
 }
 
-
-// ================= LOCAL CACHE (INSTANT CONSISTENT RESULTS) =================
-const SCAN_CACHE_STORAGE_KEY = 'brilliant_counter_v26_cache';
-const MAX_CACHED_PROFILES = 6;
-
-function buildGamesSignature(gamesPool) {
-  if (!gamesPool.length) return 'empty';
-  const first = gamesPool[0];
-  const last = gamesPool[gamesPool.length - 1];
-  const mid = gamesPool[Math.floor(gamesPool.length / 2)];
-  return `${gamesPool.length}|${first?.url || ''}|${first?.end_time || 0}|${mid?.end_time || 0}|${last?.url || ''}|${last?.end_time || 0}`;
-}
-
-function buildScanCacheKey(cleanUser, maxGames, baseDepth, strictness, engineMode) {
-  return `${cleanUser}::${maxGames || 0}::d${baseDepth}::${strictness}::${engineMode}`;
-}
-
-function readScanCacheStore() {
-  try {
-    const raw = localStorage.getItem(SCAN_CACHE_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return (parsed && typeof parsed === 'object') ? parsed : {};
-  } catch (_) {
-    return {};
-  }
-}
-
-function getCachedScanResult(cacheKey, signature) {
-  const store = readScanCacheStore();
-  const entry = store[cacheKey];
-  if (entry && entry.signature === signature && Array.isArray(entry.brilliants)) {
-    return entry;
-  }
-  return null;
-}
-
-function saveCachedScanResult(cacheKey, signature, payload) {
-  try {
-    const store = readScanCacheStore();
-    store[cacheKey] = {
-      signature,
-      savedAt: Date.now(),
-      ...payload
-    };
-    // Keep only the most recent MAX_CACHED_PROFILES entries
-    const keys = Object.keys(store).sort((a, b) => (store[b].savedAt || 0) - (store[a].savedAt || 0));
-    for (const k of keys.slice(MAX_CACHED_PROFILES)) {
-      delete store[k];
-    }
-    localStorage.setItem(SCAN_CACHE_STORAGE_KEY, JSON.stringify(store));
-  } catch (_) {
-    // If quota exceeded, clear older entries and retry with just this profile
-    try {
-      const minimal = {};
-      minimal[cacheKey] = { signature, savedAt: Date.now(), ...payload };
-      localStorage.setItem(SCAN_CACHE_STORAGE_KEY, JSON.stringify(minimal));
-    } catch (_) {}
-  }
-}
 
 async function scanUserGames(username, maxGames, baseDepth, strictness, engineMode) {
   abortScan = false;
@@ -2036,51 +1995,11 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     }
     if (!gamesPool.length) throw new Error('No standard chess games with PGN found.');
 
-    // Check local cache: if same user, same settings, and exact same games -> instant deterministic results!
-    const gamesSig = buildGamesSignature(gamesPool);
-    const cacheKey = buildScanCacheKey(cleanUser, maxGames, baseDepth, strictness, engineMode);
-    const cached = getCachedScanResult(cacheKey, gamesSig);
-    if (cached && !abortScan) {
-      foundBrilliants = cached.brilliants || [];
-      nearMisses = cached.nearMisses || [];
-      const totalSec = ((performance.now() - startTime) / 1000).toFixed(1);
-      lastScanSummary = {
-        ...(cached.summary || {}),
-        username,
-        totalSec
-      };
-
-      const gCount = cached.summary?.gamesScanned ?? gamesPool.length;
-      const mCount = cached.summary?.totalUserMoves ?? 0;
-      const sCount = cached.summary?.candidatesCount ?? 0;
-      const dCount = cached.summary?.deepChecked ?? 0;
-      const ratePct = gCount > 0 ? ((foundBrilliants.length / gCount) * 100).toFixed(1) : '0.0';
-
-      $('statGames').textContent = gCount.toLocaleString();
-      $('statMovesSub').textContent = `${mCount.toLocaleString()} moves checked`;
-      $('statSacs').textContent = sCount.toLocaleString();
-      $('statDeepSub').textContent = `${dCount} deep verified`;
-      $('statBrilliants').textContent = foundBrilliants.length;
-      $('statSpeedSub').textContent = `Cached (${totalSec}s)`;
-      $('statBrillRate').textContent = `${ratePct}%`;
-      $('statBrillRateSub').textContent = foundBrilliants.length > 0
-        ? `1 in ${Math.max(1, Math.round(gCount / foundBrilliants.length))} games`
-        : '0 per 100 games';
-
-      renderCards();
-      $('shareCountTopBtn').disabled = false;
-      $('shareBannerTitle').textContent = foundBrilliants.length > 0
-        ? `You found ${foundBrilliants.length} Brilliant (!!) move${foundBrilliants.length === 1 ? '' : 's'}!`
-        : `Scanned ${gCount.toLocaleString()} games — share your card!`;
-      $('shareBanner').classList.add('visible');
-      setStatus(
-        `⚡ Instant cache hit in <strong>${totalSec}s</strong> — exact same ${gCount.toLocaleString()} games (${foundBrilliants.length} Brilliant !!).`,
-        false, 100, '100%'
-      );
-      return;
-    }
-
-    const desiredPower = Math.min(50, Math.max(1, Number($('powerSelect').value) || 25));
+    const rawPower = $('powerSelect').value || 'auto';
+    const cpuAuto = Math.min(8, Math.max(2, navigator.hardwareConcurrency || 4));
+    const desiredPower = rawPower === 'auto'
+      ? cpuAuto
+      : Math.min(50, Math.max(1, Number(rawPower) || cpuAuto));
     const partCount = Math.max(1, Math.min(desiredPower, gamesPool.length));
     const hashMb = partCount > 25 ? 8 : 12;
     const useStockfish = (engineMode !== 'v7' && (activeBackend === 'local' || activeBackend === 'wasm'));
@@ -2170,13 +2089,7 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     };
 
     
-    if (!abortScan) {
-      saveCachedScanResult(cacheKey, gamesSig, {
-        brilliants: foundBrilliants,
-        nearMisses,
-        summary: lastScanSummary
-      });
-    }
+
 
     $('shareCountTopBtn').disabled = false;
     $('shareBannerTitle').textContent = foundBrilliants.length > 0
