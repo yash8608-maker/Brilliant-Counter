@@ -315,6 +315,69 @@ button:disabled{opacity:.45;cursor:not-allowed}
   .card-actions{flex-wrap:wrap}
   .card-actions button,.card-actions a{min-height:40px;display:inline-flex;align-items:center;justify-content:center}
 }
+
+/* Why Brilliant? & Game Replay Modal */
+.why-modal-box{
+  width:100%;max-width:920px;background:var(--surface);border:1px solid var(--line-strong);
+  border-radius:18px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.65);
+  display:flex;flex-direction:column;gap:14px;max-height:92vh;overflow:auto;
+}
+.why-layout{display:grid;grid-template-columns:minmax(280px,420px) 1fr;gap:18px;align-items:start}
+.why-board-col{display:flex;flex-direction:column;gap:10px}
+.why-board-wrap{
+  width:100%;aspect-ratio:1/1;border-radius:12px;overflow:hidden;
+  border:2px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.4);
+}
+.replay-controls{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.replay-controls button{
+  background:var(--surface2);color:var(--text);border:1px solid var(--line);
+  padding:8px 6px;font-size:12px;font-weight:750;border-radius:9px;
+}
+.replay-controls button:hover:not(:disabled){border-color:var(--cyan);color:var(--cyan)}
+.replay-controls button.btn-jump-brill{
+  background:rgba(38,194,163,.16);border-color:rgba(38,194,163,.5);color:var(--cyan);
+}
+.replay-status{
+  font-size:12.5px;color:#d6e4da;background:var(--surface2);border:1px solid var(--line);
+  border-radius:9px;padding:8px 11px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.arrow-legend{
+  display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);padding:2px 2px 0;
+}
+.legend-item{display:inline-flex;align-items:center;gap:5px}
+.legend-dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.why-info-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.why-section{
+  background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+}
+.why-section h4{
+  margin:0 0 5px;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--cyan);
+}
+.why-section p{margin:0;font-size:13.5px;color:#dbe8df;line-height:1.45}
+.move-strip{
+  display:flex;flex-wrap:wrap;gap:5px;max-height:110px;overflow:auto;
+  background:#101512;border:1px solid var(--line);border-radius:10px;padding:8px;
+}
+.move-pill{
+  font-size:12px;font-weight:650;padding:4px 8px;border-radius:7px;
+  background:var(--surface2);color:#c3d2c7;border:1px solid transparent;cursor:pointer;
+}
+.move-pill:hover{border-color:var(--line-strong);color:var(--text)}
+.move-pill.is-brilliant{
+  background:rgba(38,194,163,.18);border-color:rgba(38,194,163,.55);color:var(--cyan);font-weight:800;
+}
+.move-pill.active{
+  background:var(--green-bright);color:#0b1708;border-color:var(--green-bright);font-weight:850;
+}
+.btn-why{
+  background:rgba(38,194,163,.14) !important;border-color:rgba(38,194,163,.45) !important;color:var(--cyan) !important;
+}
+.btn-why:hover{background:rgba(38,194,163,.24) !important}
+@media(max-width:780px){
+  .why-layout{grid-template-columns:1fr}
+  .replay-controls button{min-height:40px;font-size:11.5px}
+}
+
 </style>
 </head>
 <body>
@@ -480,6 +543,57 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="modal-actions">
         <button type="button" class="btn-cyan" id="nativeShareImgBtn">Share Image ↗</button>
         <button type="button" class="btn-primary" id="downloadShareImgBtn">Download PNG ↓</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="whyModal" role="dialog" aria-modal="true" aria-labelledby="whyModalTitle">
+    <div class="why-modal-box">
+      <div class="modal-head">
+        <div>
+          <h3 id="whyModalTitle">Why Was This Brilliant (!!)?</h3>
+          <div class="meta" id="whyModalSub"></div>
+        </div>
+        <button type="button" class="btn-subtle" id="closeWhyModalBtn">✕ Close</button>
+      </div>
+      <div class="why-layout">
+        <div class="why-board-col">
+          <div class="why-board-wrap" id="whyBoardWrap"></div>
+          <div class="replay-status">
+            <span id="whyMoveLabel">Brilliant Move</span>
+            <span id="whyPlyCounter" style="color:var(--cyan);font-weight:800">0 / 0</span>
+          </div>
+          <div class="replay-controls">
+            <button type="button" id="whyStartBtn" title="Start of game">⏮ Start</button>
+            <button type="button" id="whyPrevBtn" title="Previous move (Left Arrow)">◀ Prev</button>
+            <button type="button" id="whyBrillBtn" class="btn-jump-brill" title="Jump to Brilliant move">✦ !!</button>
+            <button type="button" id="whyNextBtn" title="Next move (Right Arrow)">Next ▶</button>
+            <button type="button" id="whyEndBtn" title="End of game">End ⏭</button>
+          </div>
+          <div class="arrow-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:#26c2a3"></span>Brilliant (!!)</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#ef6b6b"></span>Offered Capture</span>
+            <span class="legend-item"><span class="legend-dot" style="background:#9be66b"></span>Game Continuation</span>
+          </div>
+        </div>
+        <div class="why-info-col">
+          <div class="why-section">
+            <h4>1 · Why It's Brilliant</h4>
+            <p id="whyExplainSac"></p>
+          </div>
+          <div class="why-section">
+            <h4>2 · If Opponent Takes</h4>
+            <p id="whyExplainCapture"></p>
+          </div>
+          <div class="why-section">
+            <h4>3 · Engine &amp; Game Follow-Up</h4>
+            <p id="whyExplainEngine"></p>
+          </div>
+          <div class="why-section" style="padding:10px 12px">
+            <h4 style="margin-bottom:7px">Game Moves (Click any move to jump)</h4>
+            <div class="move-strip" id="whyMoveStrip"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1297,6 +1411,8 @@ function classifyStockfishResult(c, sf) {
     reason: isForcedQuickMate ? `${c.sac.reason} — forces mate in ${sf.played.mateIn}` : afterCapIsQuickMate ? `${c.sac.reason} — taking it allows mate in ${sf.afterCapture.mateIn}` : c.sac.reason,
     sacType: c.sac.type, bestUci: sf.best.move, playedUci: uciPlayed,
     myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
+    captureUci: c.sac.captureUci || null, sacSeeLoss: c.sac.seeLoss || 0,
+    gameMoves: c.gameMoves || [], brilliantPly: c.brilliantPly ?? 0,
     missedReason: missedReasons.join(', ')
   };
 
@@ -1319,7 +1435,31 @@ function renderVectorPiece(color, type, x, y, size) {
   return `<g transform="translate(${x},${y}) scale(${s})" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round">${shapes}</g>`;
 }
 
-function renderBoardSvg(fen, fromSq, toSq, flip = false) {
+function drawBoardArrowSvg(fromSq, toSq, color, flip, sqSize, opacity = 0.85) {
+  const f = KChess.sqToRC(fromSq), t = KChess.sqToRC(toSq);
+  if (!f || !t) return '';
+  const fc = flip ? 7 - f.c : f.c, fr = flip ? 7 - f.r : f.r;
+  const tc = flip ? 7 - t.c : t.c, tr = flip ? 7 - t.r : t.r;
+  const x1 = fc * sqSize + sqSize / 2, y1 = fr * sqSize + sqSize / 2;
+  const x2 = tc * sqSize + sqSize / 2, y2 = tr * sqSize + sqSize / 2;
+  const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+  if (len < 4) return '';
+  const ux = dx / len, uy = dy / len;
+  const headLen = 14, headWidth = 11, shaftEnd = len - headLen + 2;
+  const sx2 = x1 + ux * shaftEnd, sy2 = y1 + uy * shaftEnd;
+  const px = -uy, py = ux;
+  const tipX = x2 - ux * 3, tipY = y2 - uy * 3;
+  const base1X = tipX - ux * headLen + px * (headWidth / 2);
+  const base1Y = tipY - uy * headLen + py * (headWidth / 2);
+  const base2X = tipX - ux * headLen - px * (headWidth / 2);
+  const base2Y = tipY - uy * headLen - py * (headWidth / 2);
+  return `<g opacity="${opacity}">`
+    + `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${sx2.toFixed(1)}" y2="${sy2.toFixed(1)}" stroke="${color}" stroke-width="6.5" stroke-linecap="round"/>`
+    + `<polygon points="${tipX.toFixed(1)},${tipY.toFixed(1)} ${base1X.toFixed(1)},${base1Y.toFixed(1)} ${base2X.toFixed(1)},${base2Y.toFixed(1)}" fill="${color}"/>`
+    + `</g>`;
+}
+
+function renderBoardSvg(fen, fromSq, toSq, flip = false, arrows = [], showBadge = true) {
   const k = new KChess(fen), sqSize = 45, total = sqSize * 8;
   let svg = `<svg viewBox="0 0 ${total} ${total}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">`;
   for (let r = 0; r < 8; r++) {
@@ -1335,11 +1475,16 @@ function renderBoardSvg(fen, fromSq, toSq, flip = false) {
       if (r === 7) svg += `<text x="${x + sqSize - 8.5}" y="${y + sqSize - 3.5}" font-size="9.5" font-weight="800" fill="${labelColor}" font-family="Inter,system-ui,sans-serif">${FILES[boardC]}</text>`;
       const piece = k.board[boardR][boardC];
       if (piece) svg += renderVectorPiece(piece.color, piece.type, x, y, sqSize);
-      if (sqName === toSq) {
+      if (showBadge && sqName === toSq) {
         const bx = x + sqSize - 9, by = y + 9;
         svg += `<circle cx="${bx}" cy="${by}" r="8.5" fill="#26c2a3" stroke="#ffffff" stroke-width="1.3"/>`;
         svg += `<text x="${bx}" y="${by + 3.2}" font-size="9.5" font-weight="900" text-anchor="middle" fill="#ffffff" font-family="Inter,system-ui,sans-serif">!!</text>`;
       }
+    }
+  }
+  if (Array.isArray(arrows) && arrows.length) {
+    for (const ar of arrows) {
+      svg += drawBoardArrowSvg(ar.from, ar.to, ar.color || '#26c2a3', flip, sqSize, ar.opacity ?? 0.85);
     }
   }
   return svg + `</svg>`;
@@ -1385,8 +1530,9 @@ function renderCards() {
         EP: Played ${(item.epPlayed * 100).toFixed(1)}% · Best ${(item.epBest * 100).toFixed(1)}% · 2nd ${(item.epSecond * 100).toFixed(1)}%
       </div>
       <div class="card-actions">
+        <button type="button" id="why-${activeTab}-${idx}" class="btn-why">Why !!?</button>
         <button type="button" id="toggle-${activeTab}-${idx}" class="active">After !!</button>
-        <button type="button" id="shareimg-${activeTab}-${idx}">Share Img</button>
+        <button type="button" id="shareimg-${activeTab}-${idx}">Share</button>
         <button type="button" id="copyfen-${activeTab}-${idx}">FEN</button>
         <a href="${escapeHtml(item.gameUrl)}" target="_blank" rel="noopener">Game ↗</a>
       </div>
@@ -1411,13 +1557,17 @@ function renderCards() {
       setTimeout(() => { $(`copyfen-${activeTab}-${idx}`).textContent = 'FEN'; }, 1200);
     });
 
+    $(`why-${activeTab}-${idx}`).addEventListener('click', () => {
+      openWhyBrilliantModal(item);
+    });
+
     $(`shareimg-${activeTab}-${idx}`).addEventListener('click', async () => {
       const btn = $(`shareimg-${activeTab}-${idx}`);
-      btn.textContent = 'Rendering…';
+      btn.textContent = '…';
       try {
         await generateAndOpenMoveCard(item);
       } finally {
-        btn.textContent = 'Share Img';
+        btn.textContent = 'Share';
       }
     });
   });
@@ -1479,7 +1629,9 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
                 opponent, oppRating, myRating, dateStr, myColor,
                 moveNumber: Math.floor(ply / 2) + 1,
                 move, fenBefore, fenAfter: afterBoard.fen(),
-                sac, v7Payoff, cfg
+                sac, v7Payoff, cfg,
+                gameMoves: history,
+                brilliantPly: ply
               };
 
               let evaluatedBySf = false;
@@ -1575,6 +1727,8 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
                       reason: v7Payoff.forcesMate ? `${c.sac.reason} — V7 mating net` : c.sac.reason,
                       sacType: c.sac.type + ' [V7]', bestUci: best.move, playedUci: uciPlayed,
                       myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
+                      captureUci: c.sac.captureUci || null, sacSeeLoss: c.sac.seeLoss || 0,
+                      gameMoves: c.gameMoves || [], brilliantPly: c.brilliantPly ?? 0,
                       missedReason: missed.join(', ')
                     };
                     if (missed.length === 0) gameBrilliants.push(item);
@@ -1819,7 +1973,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v23 REPORT ===`,
+    `=== BRILLIANT COUNTER v24 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
@@ -2196,6 +2350,187 @@ $('nativeShareImgBtn').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(activeShareText); } catch (_) {}
   $('nativeShareImgBtn').textContent = 'Saved + Caption Copied ✓';
   setTimeout(() => { $('nativeShareImgBtn').textContent = 'Share Image ↗'; }, 1800);
+});
+
+
+// ================= WHY BRILLIANT? + GAME REPLAY INSPECTOR =================
+let whyState = null;
+
+function buildReplayFens(gameMoves) {
+  const fens = [];
+  const b = new KChess();
+  fens.push(b.fen());
+  for (const m of gameMoves) {
+    b.applyRawMove(m);
+    fens.push(b.fen());
+  }
+  return fens;
+}
+
+function uciToSquares(uci) {
+  if (!uci || uci.length < 4) return null;
+  return { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+}
+
+function openWhyBrilliantModal(item) {
+  const moves = Array.isArray(item.gameMoves) ? item.gameMoves : [];
+  const fens = buildReplayFens(moves);
+  const brillPly = Math.max(0, Math.min(moves.length - 1, item.brilliantPly || 0));
+  // Position index in `fens`: 0 = startpos, `ply + 1` = board AFTER move at `ply`
+  const brillPosIdx = moves.length ? (brillPly + 1) : 0;
+
+  whyState = {
+    item,
+    moves,
+    fens,
+    brillPly,
+    brillPosIdx,
+    currentPosIdx: brillPosIdx
+  };
+
+  const moveLabel = `${item.moveNumber}. ${item.playerColor === 'b' ? '...' : ''}${item.san} !!`;
+  $('whyModalTitle').textContent = `Why ${moveLabel} Was Brilliant`;
+  $('whyModalSub').textContent = `vs ${item.opponent} (${item.oppRating}) · ${item.date} · Eval ${item.evalText}`;
+
+  // 1. Sacrifice explanation
+  $('whyExplainSac').textContent = `${item.reason}. Instead of playing a safe or routine move, you offered material (${item.sacType}) while keeping a winning or top-engine position.`;
+
+  // 2. Post-capture explanation
+  const capSq = uciToSquares(item.captureUci);
+  const capStr = capSq ? `${capSq.from}→${capSq.to}` : 'taking the piece';
+  if (item.afterCapEvalText && item.afterCapEvalText.startsWith('#')) {
+    $('whyExplainCapture').textContent = `If your opponent accepts the sacrifice (${capStr}), they walk straight into a forced checkmate (${item.afterCapEvalText}).`;
+  } else if (item.afterCapEvalText && item.afterCapEvalText !== 'n/a') {
+    $('whyExplainCapture').textContent = `Stockfish checked the opponent's capture (${capStr}) and confirmed taking it does not help them — you still keep a strong ${item.afterCapEvalText} evaluation.`;
+  } else {
+    $('whyExplainCapture').textContent = `Accepting the material leaves your opponent tactically exposed, allowing you to maintain a decisive initiative.`;
+  }
+
+  // 3. Engine & actual game follow-up
+  const nextMove = moves[brillPly + 1];
+  const myFollowUp = moves[brillPly + 2];
+  let gameFollowText = 'The game ended right after this move.';
+  if (nextMove) {
+    const oppNum = Math.floor((brillPly + 1) / 2) + 1;
+    const oppPrefix = nextMove.color === 'b' ? `${oppNum}...` : `${oppNum}. `;
+    gameFollowText = `In the actual game, ${item.opponent} replied with ${oppPrefix}${nextMove.san}`;
+    if (myFollowUp) {
+      const myNum = Math.floor((brillPly + 2) / 2) + 1;
+      const myPrefix = myFollowUp.color === 'b' ? `${myNum}...` : `${myNum}. `;
+      gameFollowText += `, and you followed up with ${myPrefix}${myFollowUp.san}.`;
+    } else {
+      gameFollowText += '.';
+    }
+  }
+  const epDiff = Math.max(0, (item.epPlayed - item.epSecond) * 100).toFixed(1);
+  $('whyExplainEngine').textContent = `Engine rated your move ${item.evalText} (${(item.epPlayed * 100).toFixed(1)}% expected score vs ${(item.epSecond * 100).toFixed(1)}% for the 2nd-best option, +${epDiff}% edge). ${gameFollowText}`;
+
+  // Build clickable move strip
+  const strip = $('whyMoveStrip');
+  if (!moves.length) {
+    strip.innerHTML = '<span class="meta">Full game moves unavailable.</span>';
+  } else {
+    strip.innerHTML = moves.map((m, idx) => {
+      const num = Math.floor(idx / 2) + 1;
+      const label = m.color === 'w' ? `${num}. ${m.san}` : `${num}...${m.san}`;
+      const isBrill = idx === brillPly;
+      return `<button type="button" class="move-pill ${isBrill ? 'is-brilliant' : ''}" data-pos="${idx + 1}">${escapeHtml(label)}${isBrill ? ' !!' : ''}</button>`;
+    }).join('');
+    strip.querySelectorAll('.move-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!whyState) return;
+        whyState.currentPosIdx = Number(btn.dataset.pos);
+        renderWhyReplay();
+      });
+    });
+  }
+
+  $('whyModal').classList.add('open');
+  renderWhyReplay();
+}
+
+function renderWhyReplay() {
+  if (!whyState) return;
+  const { item, moves, fens, brillPly, brillPosIdx, currentPosIdx } = whyState;
+  const flip = item.playerColor === 'b';
+  const fen = fens[currentPosIdx] || item.fenAfter;
+
+  const lastMove = currentPosIdx > 0 ? moves[currentPosIdx - 1] : null;
+  const fromSq = lastMove ? lastMove.from : null;
+  const toSq = lastMove ? lastMove.to : null;
+  const isAtBrilliant = currentPosIdx === brillPosIdx;
+  const isBeforeBrilliant = currentPosIdx === brillPosIdx - 1;
+
+  // Build board arrows for visual clarity
+  const arrows = [];
+  if (isBeforeBrilliant) {
+    // Show Cyan arrow for the upcoming Brilliant move
+    arrows.push({ from: item.from, to: item.to, color: '#26c2a3', opacity: 0.9 });
+  } else if (isAtBrilliant) {
+    // Show Cyan arrow for the Brilliant move played + Red arrow for the offered sacrifice capture!
+    arrows.push({ from: item.from, to: item.to, color: '#26c2a3', opacity: 0.85 });
+    const capSq = uciToSquares(item.captureUci);
+    if (capSq) {
+      arrows.push({ from: capSq.from, to: capSq.to, color: '#ef6b6b', opacity: 0.85 });
+    }
+  } else if (lastMove) {
+    // Show Green arrow for the actual game move at this ply
+    arrows.push({ from: lastMove.from, to: lastMove.to, color: '#9be66b', opacity: 0.85 });
+  }
+
+  $('whyBoardWrap').innerHTML = renderBoardSvg(fen, fromSq, toSq, flip, arrows, isAtBrilliant);
+
+  // Update status label
+  if (currentPosIdx === 0) {
+    $('whyMoveLabel').textContent = 'Start of Game';
+  } else if (isAtBrilliant) {
+    $('whyMoveLabel').innerHTML = `<strong style="color:var(--cyan)">✦ Brilliant: ${escapeHtml(item.moveNumber)}. ${item.playerColor === 'b' ? '...' : ''}${escapeHtml(item.san)} !!</strong>`;
+  } else if (lastMove) {
+    const num = Math.floor((currentPosIdx - 1) / 2) + 1;
+    const who = lastMove.color === item.playerColor ? 'You played' : `${escapeHtml(item.opponent)} played`;
+    const prefix = lastMove.color === 'b' ? `${num}...` : `${num}. `;
+    $('whyMoveLabel').textContent = `${who}: ${prefix}${lastMove.san}`;
+  }
+  $('whyPlyCounter').textContent = `${currentPosIdx} / ${moves.length}`;
+
+  // Button disabled states
+  $('whyStartBtn').disabled = currentPosIdx <= 0;
+  $('whyPrevBtn').disabled = currentPosIdx <= 0;
+  $('whyNextBtn').disabled = currentPosIdx >= moves.length;
+  $('whyEndBtn').disabled = currentPosIdx >= moves.length;
+
+  // Highlight active move pill & scroll it into view
+  const strip = $('whyMoveStrip');
+  strip.querySelectorAll('.move-pill').forEach(btn => {
+    const active = Number(btn.dataset.pos) === currentPosIdx;
+    btn.classList.toggle('active', active);
+    if (active) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+}
+
+$('closeWhyModalBtn').addEventListener('click', () => $('whyModal').classList.remove('open'));
+$('whyModal').addEventListener('click', (e) => {
+  if (e.target === $('whyModal')) $('whyModal').classList.remove('open');
+});
+$('whyStartBtn').addEventListener('click', () => { if (whyState) { whyState.currentPosIdx = 0; renderWhyReplay(); } });
+$('whyPrevBtn').addEventListener('click', () => { if (whyState && whyState.currentPosIdx > 0) { whyState.currentPosIdx--; renderWhyReplay(); } });
+$('whyBrillBtn').addEventListener('click', () => { if (whyState) { whyState.currentPosIdx = whyState.brillPosIdx; renderWhyReplay(); } });
+$('whyNextBtn').addEventListener('click', () => { if (whyState && whyState.currentPosIdx < whyState.moves.length) { whyState.currentPosIdx++; renderWhyReplay(); } });
+$('whyEndBtn').addEventListener('click', () => { if (whyState) { whyState.currentPosIdx = whyState.moves.length; renderWhyReplay(); } });
+
+document.addEventListener('keydown', (e) => {
+  if (!$('whyModal').classList.contains('open') || !whyState) return;
+  if (e.key === 'ArrowLeft' && whyState.currentPosIdx > 0) {
+    e.preventDefault();
+    whyState.currentPosIdx--;
+    renderWhyReplay();
+  } else if (e.key === 'ArrowRight' && whyState.currentPosIdx < whyState.moves.length) {
+    e.preventDefault();
+    whyState.currentPosIdx++;
+    renderWhyReplay();
+  } else if (e.key === 'Escape') {
+    $('whyModal').classList.remove('open');
+  }
 });
 
 initEngine().then(() => {
