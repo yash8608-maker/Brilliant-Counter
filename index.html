@@ -355,7 +355,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 }
 .why-section p{margin:0;font-size:13.5px;color:#dbe8df;line-height:1.45}
 .move-strip{
-  display:flex;flex-wrap:wrap;gap:5px;max-height:110px;overflow:auto;
+  display:flex;flex-wrap:wrap;gap:5px;max-height:290px;overflow:auto;
   background:#101512;border:1px solid var(--line);border-radius:10px;padding:8px;
 }
 .move-pill{
@@ -370,12 +370,20 @@ button:disabled{opacity:.45;cursor:not-allowed}
   background:var(--green-bright);color:#0b1708;border-color:var(--green-bright);font-weight:850;
 }
 .btn-why{
-  background:rgba(38,194,163,.14) !important;border-color:rgba(38,194,163,.45) !important;color:var(--cyan) !important;
+  background:linear-gradient(135deg,rgba(38,194,163,.22),rgba(155,230,107,.16)) !important;
+  border-color:rgba(38,194,163,.6) !important;color:var(--cyan) !important;
+  font-weight:850 !important;font-size:13.5px !important;min-height:40px;
 }
-.btn-why:hover{background:rgba(38,194,163,.24) !important}
+.btn-why:hover{background:linear-gradient(135deg,rgba(38,194,163,.32),rgba(155,230,107,.24)) !important;color:#ffffff !important}
 @media(max-width:780px){
   .why-layout{grid-template-columns:1fr}
-  .replay-controls button{min-height:40px;font-size:11.5px}
+  .replay-controls button{min-height:42px;font-size:12px}
+
+  .why-head-actions{width:100%;margin-top:4px}
+  .btn-start-review{flex:1;min-height:54px;font-size:17px;padding:15px 20px;border-radius:14px}
+  #closeWhyModalBtn{min-height:54px;padding:0 16px;font-size:14px}
+  .card-actions .btn-why{min-height:46px;font-size:14.5px;font-weight:850}
+  .card-actions .icon-act{flex:0 0 46px;width:46px;height:46px}
 }
 
 
@@ -402,8 +410,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .why-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .btn-start-review{
   background:linear-gradient(135deg,var(--cyan),var(--green-bright));color:#071812;
-  padding:8px 15px;font-size:13px;font-weight:850;border-radius:10px;
-  display:inline-flex;align-items:center;gap:6px;box-shadow:0 4px 16px rgba(38,194,163,.28);
+  padding:13px 24px;font-size:15.5px;font-weight:900;border-radius:13px;min-height:48px;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  box-shadow:0 6px 22px rgba(38,194,163,.35);letter-spacing:-.01em;
 }
 .btn-start-review:hover{filter:brightness(1.08)}
 .btn-start-review.playing{
@@ -735,18 +744,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
           </div>
         </div>
         <div class="why-info-col" id="whyNormalInfo">
-          <div class="why-section">
-            <h4>1 · Why It's Brilliant</h4>
-            <p id="whyExplainSac"></p>
-          </div>
-          <div class="why-section">
-            <h4>2 · If Opponent Takes</h4>
-            <p id="whyExplainCapture"></p>
-          </div>
-          <div class="why-section">
-            <h4>3 · Engine &amp; Game Follow-Up</h4>
-            <p id="whyExplainEngine"></p>
-          </div>
           <div class="why-section" style="padding:10px 12px">
             <h4 style="margin-bottom:7px">Game Moves (Click any move to jump)</h4>
             <div class="move-strip" id="whyMoveStrip"></div>
@@ -1709,7 +1706,7 @@ function renderCards() {
       </div>
       <div class="reason">${escapeHtml(item.reason)}${isNear && item.missedReason ? `<br><small style="color:var(--gold)">Missed: ${escapeHtml(item.missedReason)}</small>` : ''}</div>
       <div class="card-actions">
-        <button type="button" id="why-${activeTab}-${idx}" class="btn-why">✦ Why !!?</button>
+        <button type="button" id="why-${activeTab}-${idx}" class="btn-why">▶ Start Review</button>
         <button type="button" id="shareimg-${activeTab}-${idx}" class="icon-act" title="Share Brilliant Image" aria-label="Share Brilliant Image">${SHARE_ICON_SVG}</button>
         <a href="${escapeHtml(item.gameUrl)}" target="_blank" rel="noopener" class="icon-act" title="Open Game on Chess.com" aria-label="Open Game on Chess.com">${GAME_ICON_SVG}</a>
       </div>
@@ -1722,7 +1719,7 @@ function renderCards() {
     });
 
     $(`why-${activeTab}-${idx}`).addEventListener('click', () => {
-      openWhyBrilliantModal(item);
+      openWhyBrilliantModal(item, true);
     });
 
     $(`shareimg-${activeTab}-${idx}`).addEventListener('click', async () => {
@@ -2614,7 +2611,7 @@ function uciToSquares(uci) {
   return { from: uci.slice(0, 2), to: uci.slice(2, 4) };
 }
 
-function openWhyBrilliantModal(item) {
+function openWhyBrilliantModal(item, autoStartReview = false) {
   const moves = Array.isArray(item.gameMoves) ? item.gameMoves : [];
   const fens = buildReplayFens(moves);
   const brillPly = Math.max(0, Math.min(moves.length - 1, item.brilliantPly || 0));
@@ -2634,38 +2631,6 @@ function openWhyBrilliantModal(item) {
   $('whyModalTitle').textContent = `Why ${moveLabel} Was Brilliant`;
   $('whyModalSub').textContent = `vs ${item.opponent} (${item.oppRating}) · ${item.date} · Eval ${item.evalText}`;
 
-  // 1. Sacrifice explanation
-  $('whyExplainSac').textContent = `${item.reason}. Instead of playing a safe or routine move, you offered material (${item.sacType}) while keeping a winning or top-engine position.`;
-
-  // 2. Post-capture explanation
-  const capSq = uciToSquares(item.captureUci);
-  const capStr = capSq ? `${capSq.from}→${capSq.to}` : 'taking the piece';
-  if (item.afterCapEvalText && item.afterCapEvalText.startsWith('#')) {
-    $('whyExplainCapture').textContent = `If your opponent accepts the sacrifice (${capStr}), they walk straight into a forced checkmate (${item.afterCapEvalText}).`;
-  } else if (item.afterCapEvalText && item.afterCapEvalText !== 'n/a') {
-    $('whyExplainCapture').textContent = `Stockfish checked the opponent's capture (${capStr}) and confirmed taking it does not help them — you still keep a strong ${item.afterCapEvalText} evaluation.`;
-  } else {
-    $('whyExplainCapture').textContent = `Accepting the material leaves your opponent tactically exposed, allowing you to maintain a decisive initiative.`;
-  }
-
-  // 3. Engine & actual game follow-up
-  const nextMove = moves[brillPly + 1];
-  const myFollowUp = moves[brillPly + 2];
-  let gameFollowText = 'The game ended right after this move.';
-  if (nextMove) {
-    const oppNum = Math.floor((brillPly + 1) / 2) + 1;
-    const oppPrefix = nextMove.color === 'b' ? `${oppNum}...` : `${oppNum}. `;
-    gameFollowText = `In the actual game, ${item.opponent} replied with ${oppPrefix}${nextMove.san}`;
-    if (myFollowUp) {
-      const myNum = Math.floor((brillPly + 2) / 2) + 1;
-      const myPrefix = myFollowUp.color === 'b' ? `${myNum}...` : `${myNum}. `;
-      gameFollowText += `, and you followed up with ${myPrefix}${myFollowUp.san}.`;
-    } else {
-      gameFollowText += '.';
-    }
-  }
-  const epDiff = Math.max(0, (item.epPlayed - item.epSecond) * 100).toFixed(1);
-  $('whyExplainEngine').textContent = `Engine rated your move ${item.evalText} (${(item.epPlayed * 100).toFixed(1)}% expected score vs ${(item.epSecond * 100).toFixed(1)}% for the 2nd-best option, +${epDiff}% edge). ${gameFollowText}`;
 
   // Build clickable move strip
   const strip = $('whyMoveStrip');
@@ -2690,6 +2655,9 @@ function openWhyBrilliantModal(item) {
   stopAnimatedReview();
   $('whyModal').classList.add('open');
   renderWhyReplay();
+  if (autoStartReview) {
+    startAnimatedReview();
+  }
 }
 
 function renderWhyReplay() {
