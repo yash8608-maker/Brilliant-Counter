@@ -274,10 +274,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="opt-field">
         <label for="gameLimit">Games</label>
         <select id="gameLimit">
-          <option value="25">Last 25</option>
-          <option value="60">Last 60</option>
-          <option value="150" selected>Last 150</option>
-          <option value="300">Last 300</option>
+          <option value="0" selected>All Games (Profile)</option>
+          <option value="50">Last 50</option>
+          <option value="150">Last 150</option>
+          <option value="500">Last 500</option>
         </select>
       </div>
       <div class="opt-field">
@@ -410,7 +410,7 @@ class BrowserStockfishWorker {
     });
   }
 
-  async init() {
+  async init(hashMb = 16) {
     this.send('uci');
     let name = 'Stockfish WASM';
     await this.waitFor(
@@ -418,8 +418,7 @@ class BrowserStockfishWorker {
       l => { if (l.startsWith('id name ')) name = l.slice(8).trim(); },
       12000
     );
-    // 16MB Hash per worker -> 4 workers = 64MB total RAM
-    this.send('setoption name Hash value 16');
+    this.send(`setoption name Hash value ${hashMb}`);
     this.send('setoption name MultiPV value 1');
     this.currentMultiPV = 1;
     this.send('isready');
@@ -544,7 +543,7 @@ class BrowserStockfishWorker {
   }
 }
 
-async function trySpawnSingleWorker(source) {
+async function trySpawnSingleWorker(source, hashMb = 16) {
   let worker = null;
   if (source.type === 'same-origin') {
     const probe = await fetch(source.jsUrl, { method: 'HEAD' });
@@ -570,7 +569,7 @@ async function trySpawnSingleWorker(source) {
   }
   const sf = new BrowserStockfishWorker(worker);
   try {
-    await sf.init();
+    await sf.init(hashMb);
     return sf;
   } catch (err) {
     sf.terminate();
@@ -618,27 +617,31 @@ async function initEngine() {
     }
   ];
 
+  // Dynamic Parallelism: squeeze max safe concurrency from device CPU cores & RAM (up to 12 workers)
   const cores = navigator.hardwareConcurrency || 4;
-  const targetWorkers = Math.min(4, Math.max(2, cores - 1));
+  const memGB = navigator.deviceMemory || 4;
+  const maxByRam = Math.max(2, Math.floor(memGB * 2));
+  const targetWorkers = Math.min(12, Math.max(2, Math.min(cores, maxByRam)));
+  const perWorkerHash = targetWorkers >= 8 ? 8 : targetWorkers >= 5 ? 12 : 16;
 
   for (const src of sources) {
     if (src.type === 'same-origin' && location.protocol === 'file:') continue;
     try {
-      pillText.textContent = `Loading ${src.label}…`;
-      const first = await trySpawnSingleWorker(src);
+      pillText.textContent = `Booting ${targetWorkers}x ${src.label}…`;
+      const first = await trySpawnSingleWorker(src, perWorkerHash);
       const workers = [first];
-      // Spawn remaining workers in parallel
+      // Spawn remaining workers in parallel; any worker that hits browser memory cap fails gracefully
       const extras = await Promise.allSettled(
-        Array.from({ length: targetWorkers - 1 }, () => trySpawnSingleWorker(src))
+        Array.from({ length: targetWorkers - 1 }, () => trySpawnSingleWorker(src, perWorkerHash))
       );
       for (const r of extras) {
         if (r.status === 'fulfilled') workers.push(r.value);
       }
       browserPool = workers;
       activeBackend = 'wasm';
-      backendLabel = `${first.name || src.label} (${workers.length}x Browser)`;
+      backendLabel = `${first.name || src.label} (${workers.length}x Dynamic)`;
       pill.className = 'engine-pill ready';
-      pillText.textContent = `${workers.length}x Browser Stockfish Ready`;
+      pillText.textContent = `${workers.length}x Dynamic Stockfish Ready`;
       return;
     } catch (_) {}
   }
@@ -1301,13 +1304,14 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     const archives = (archData.archives || []).slice().reverse();
     if (!archives.length) throw new Error('No public games found for this player.');
 
-    // Fetch up to 3 archives in parallel per wave for faster loading
+    const effectiveMax = (maxGames && maxGames > 0) ? maxGames : Infinity;
+    // Fetch up to 5 monthly archives in parallel per wave for fast whole-profile loading
     let gamesPool = [];
-    for (let i = 0; i < archives.length && gamesPool.length < maxGames; i += 3) {
+    for (let i = 0; i < archives.length && gamesPool.length < effectiveMax; i += 5) {
       if (abortScan) break;
-      const wave = archives.slice(i, i + 3);
-      const fetchPct = Math.min(20, 6 + Math.round(((i + wave.length) / Math.min(archives.length, 6)) * 14));
-      setStatus(`Loading recent games (${gamesPool.length} queued)…`, true, fetchPct);
+      const wave = archives.slice(i, i + 5);
+      const fetchPct = Math.min(20, 6 + Math.round(((i + wave.length) / Math.max(1, archives.length)) * 14));
+      setStatus(`Loading profile archives ${Math.min(i + wave.length, archives.length)}/${archives.length} (${gamesPool.length.toLocaleString()} games queued)…`, true, fetchPct);
       const waveData = await Promise.all(wave.map(u => fetchJson(u).catch(() => ({ games: [] }))));
       for (const monthData of waveData) {
         const monthGames = (monthData.games || []).filter(g => g.rules === 'chess' && g.pgn).reverse();
@@ -1315,7 +1319,9 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
       }
     }
 
-    gamesPool = gamesPool.slice(0, maxGames);
+    if (Number.isFinite(effectiveMax)) {
+      gamesPool = gamesPool.slice(0, effectiveMax);
+    }
     if (!gamesPool.length) throw new Error('No standard chess games with PGN found.');
 
     // Phase 1: Instant local sacrifice pre-filter
@@ -1363,9 +1369,14 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
         }
         board.applyRawMove(move);
       }
-      $('statGames').textContent = gi + 1;
-      $('statMovesSub').textContent = `${totalUserMoves.toLocaleString()} moves checked`;
-      $('statSacs').textContent = candidates.length;
+      if ((gi + 1) % 25 === 0 || gi === gamesPool.length - 1) {
+        $('statGames').textContent = (gi + 1).toLocaleString();
+        $('statMovesSub').textContent = `${totalUserMoves.toLocaleString()} moves checked`;
+        $('statSacs').textContent = candidates.length.toLocaleString();
+        const p1Pct = 20 + Math.round(((gi + 1) / Math.max(1, gamesPool.length)) * 5);
+        setStatus(`Pre-filtering ${gi + 1}/${gamesPool.length} games (${candidates.length} sacrifices found)…`, true, p1Pct);
+        await new Promise(r => setTimeout(r, 0));
+      }
     }
 
     const useStockfish = (engineMode !== 'v7' && (activeBackend === 'local' || activeBackend === 'wasm'));
@@ -1477,10 +1488,9 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
               if (sf.best && sf.played) {
                 const out = classifyStockfishResult(c, sf);
                 if (out.kind === 'brilliant') {
-                  foundBrilliants.push(out.item);
-                  // Keep chronological order by candidate id
-                  foundBrilliants.sort((a, b) => a._id - b._id);
                   out.item._id = c.id;
+                  foundBrilliants.push(out.item);
+                  foundBrilliants.sort((a, b) => a._id - b._id);
                   $('statBrilliants').textContent = foundBrilliants.length;
                   if (activeTab === 'brilliants') renderCards();
                 } else if (out.kind === 'nearmiss') {
@@ -1532,9 +1542,10 @@ $('lookupForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const user = $('username').value.trim();
   if (!user) return;
+  const rawLimit = Number($('gameLimit').value);
   scanUserGames(
     user,
-    Number($('gameLimit').value) || 150,
+    Number.isFinite(rawLimit) ? rawLimit : 0,
     Number($('depthSelect').value) || 12,
     $('strictness').value || 'balanced',
     $('engineModeSelect').value || 'auto'
@@ -1580,7 +1591,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v15 REPORT ===`,
+    `=== BRILLIANT COUNTER v16 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
