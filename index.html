@@ -562,19 +562,25 @@ class BrowserStockfishWorker {
     });
   }
 
-  async init(hashMb = 16) {
+  async init(hashMb = 12) {
     this.send('uci');
     let name = 'Stockfish WASM';
-    await this.waitFor(
+    const uciRes = await this.waitFor(
       l => l === 'uciok',
       l => { if (l.startsWith('id name ')) name = l.slice(8).trim(); },
-      5000
+      7000
     );
+    if (this.dead || uciRes !== 'uciok') {
+      throw new Error('Stockfish failed UCI handshake');
+    }
     this.send(`setoption name Hash value ${hashMb}`);
     this.send('setoption name MultiPV value 1');
     this.currentMultiPV = 1;
     this.send('isready');
-    await this.waitFor(l => l === 'readyok', null, 4000);
+    const readyRes = await this.waitFor(l => l === 'readyok', null, 5000);
+    if (this.dead || readyRes !== 'readyok') {
+      throw new Error('Stockfish failed readyok handshake');
+    }
     this.name = name;
     return name;
   }
@@ -712,7 +718,8 @@ async function createWorkerFromSource(source, hashMb = 16) {
     const blob = new Blob([code], { type: 'application/javascript' });
     const blobUrl = URL.createObjectURL(blob);
     revokeFn = () => URL.revokeObjectURL(blobUrl);
-    worker = new Worker(blobUrl);
+    // Stockfish 19 Lite reads location.hash to locate its .wasm binary when booted from a Blob URL
+    worker = new Worker(blobUrl + '#' + encodeURIComponent(source.wasmUrl));
   } else if (source.type === 'cdn-js') {
     const code = `importScripts(${JSON.stringify(source.jsUrl)});`;
     const blob = new Blob([code], { type: 'application/javascript' });
@@ -772,12 +779,20 @@ async function initEngine() {
         if (!probe.ok) continue;
       } catch (_) { continue; }
     }
-    activeWasmSource = src;
-    activeBackend = 'wasm';
-    backendLabel = src.label;
-    pill.className = 'engine-pill ready';
-    pillText.textContent = `Stockfish Ready (25x Parallel)`;
-    return;
+    try {
+      pillText.textContent = `Testing ${src.label}…`;
+      const probeWorker = await createWorkerFromSource(src, 12);
+      const engineName = probeWorker.name || src.label;
+      probeWorker.terminate();
+      activeWasmSource = src;
+      activeBackend = 'wasm';
+      backendLabel = engineName;
+      pill.className = 'engine-pill ready';
+      pillText.textContent = `${engineName} Ready`;
+      return;
+    } catch (_) {
+      // Try next engine source
+    }
   }
 
   activeBackend = 'v7';
@@ -1417,15 +1432,18 @@ async function fetchJson(url) {
 // Each game slice reviews its own games AND evaluates sacrifices in parallel with its own worker
 async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useStockfish, baseDepth, hashMb, onProgressTick) {
   let worker = null;
-  let sliceMoves = 0;
-  let sliceTriageCut = 0;
-  let sliceDeepChecked = 0;
-  const sliceBrilliants = [];
-  const sliceNearMisses = [];
+  let workerFailed = false;
 
   try {
     for (const { game, gameIndex } of sliceItems) {
       if (abortScan) break;
+      let gameMoves = 0;
+      let gameSacs = 0;
+      let gameCut = 0;
+      let gameDeep = 0;
+      const gameBrilliants = [];
+      const gameNearMisses = [];
+
       const isWhite = (game.white?.username || '').toLowerCase() === cleanUser;
       const myColor = isWhite ? 'w' : 'b';
       const myRating = isWhite ? (game.white?.rating || 800) : (game.black?.rating || 800);
@@ -1437,7 +1455,7 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
       const parser = new KChess();
       const history = parser.parsePgnMoves(game.pgn);
       if (!history.length) {
-        onProgressTick(1, 0, 0, 0, [], []);
+        onProgressTick(1, 0, 0, 0, 0, [], []);
         continue;
       }
 
@@ -1447,10 +1465,11 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
         const move = history[ply];
         const fenBefore = board.fen();
         if (move.color === myColor) {
-          sliceMoves++;
+          gameMoves++;
           if (ply >= 8 && getMaterialBalance(board, myColor) <= cfg.maxMatBal) {
             const sac = detectSacrificeCandidate(board, move);
             if (sac.isSac) {
+              gameSacs++;
               const v7Payoff = verifySacrificePayoffV7(board, move, sac);
               const afterBoard = board.clone();
               afterBoard.applyRawMove(move);
@@ -1463,11 +1482,74 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
                 sac, v7Payoff, cfg
               };
 
-              if (!useStockfish) {
+              let evaluatedBySf = false;
+              if (useStockfish && !workerFailed) {
+                if (activeBackend === 'local') {
+                  try {
+                    const res = await fetch('/api/eval_batch', {
+                      method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        items: [{
+                          id: c.id, fen: c.fenBefore,
+                          played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+                          capture_uci: c.sac.captureUci || null, depth: baseDepth,
+                          min_cp: cfg.minPlayedCp, skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
+                        }]
+                      })
+                    });
+                    const data = await res.json();
+                    const sf = data.results?.[0];
+                    if (sf && sf.ok) {
+                      evaluatedBySf = true;
+                      if (sf.triageRejected) gameCut++;
+                      else {
+                        gameDeep++;
+                        if (sf.best && sf.played) {
+                          const out = classifyStockfishResult(c, sf);
+                          if (out.kind === 'brilliant') gameBrilliants.push(out.item);
+                          else if (out.kind === 'nearmiss') gameNearMisses.push(out.item);
+                        }
+                      }
+                    }
+                  } catch (_) {}
+                } else if (activeBackend === 'wasm' && activeWasmSource) {
+                  if (!worker) {
+                    try {
+                      worker = await createWorkerFromSource(activeWasmSource, hashMb);
+                    } catch (_) {
+                      workerFailed = true;
+                    }
+                  }
+                  if (worker && !worker.dead) {
+                    const sf = await worker.evaluateCandidate({
+                      id: c.id, fen: c.fenBefore,
+                      played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+                      capture_uci: c.sac.captureUci || null,
+                      depth: baseDepth, cfg,
+                      skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
+                    });
+                    if (sf && sf.ok) {
+                      evaluatedBySf = true;
+                      if (sf.triageRejected) gameCut++;
+                      else {
+                        gameDeep++;
+                        if (sf.best && sf.played) {
+                          const out = classifyStockfishResult(c, sf);
+                          if (out.kind === 'brilliant') gameBrilliants.push(out.item);
+                          else if (out.kind === 'nearmiss') gameNearMisses.push(out.item);
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              // Fallback to V7 if V7 mode selected OR if Stockfish worker could not spawn on this device
+              if (!evaluatedBySf) {
                 if (!v7Payoff.ok) {
-                  sliceTriageCut++;
+                  gameCut++;
                 } else {
-                  sliceDeepChecked++;
+                  gameDeep++;
                   const topMoves = evaluateAlternativesV7(board, move, v7Payoff);
                   const uciPlayed = move.from + move.to + (move.promotion || '');
                   const best = topMoves[0], second = topMoves[1];
@@ -1495,57 +1577,8 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
                       myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
                       missedReason: missed.join(', ')
                     };
-                    if (missed.length === 0) sliceBrilliants.push(item);
-                    else if (epLoss <= cfg.maxEpLoss + 0.025) sliceNearMisses.push(item);
-                  }
-                }
-              } else {
-                if (!worker && activeBackend === 'wasm' && activeWasmSource) {
-                  worker = await createWorkerFromSource(activeWasmSource, hashMb);
-                }
-                if (activeBackend === 'local') {
-                  const res = await fetch('/api/eval_batch', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      items: [{
-                        id: c.id, fen: c.fenBefore,
-                        played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
-                        capture_uci: c.sac.captureUci || null, depth: baseDepth,
-                        min_cp: cfg.minPlayedCp, skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
-                      }]
-                    })
-                  });
-                  const data = await res.json();
-                  const sf = data.results?.[0];
-                  if (sf && sf.ok) {
-                    if (sf.triageRejected) sliceTriageCut++;
-                    else {
-                      sliceDeepChecked++;
-                      if (sf.best && sf.played) {
-                        const out = classifyStockfishResult(c, sf);
-                        if (out.kind === 'brilliant') sliceBrilliants.push(out.item);
-                        else if (out.kind === 'nearmiss') sliceNearMisses.push(out.item);
-                      }
-                    }
-                  }
-                } else if (worker) {
-                  const sf = await worker.evaluateCandidate({
-                    id: c.id, fen: c.fenBefore,
-                    played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
-                    capture_uci: c.sac.captureUci || null,
-                    depth: baseDepth, cfg,
-                    skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
-                  });
-                  if (sf && sf.ok) {
-                    if (sf.triageRejected) sliceTriageCut++;
-                    else {
-                      sliceDeepChecked++;
-                      if (sf.best && sf.played) {
-                        const out = classifyStockfishResult(c, sf);
-                        if (out.kind === 'brilliant') sliceBrilliants.push(out.item);
-                        else if (out.kind === 'nearmiss') sliceNearMisses.push(out.item);
-                      }
-                    }
+                    if (missed.length === 0) gameBrilliants.push(item);
+                    else if (epLoss <= cfg.maxEpLoss + 0.025) gameNearMisses.push(item);
                   }
                 }
               }
@@ -1555,7 +1588,7 @@ async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useSto
         board.applyRawMove(move);
       }
 
-      onProgressTick(1, sliceMoves, sliceTriageCut, sliceDeepChecked, sliceBrilliants, sliceNearMisses);
+      onProgressTick(1, gameMoves, gameSacs, gameCut, gameDeep, gameBrilliants, gameNearMisses);
     }
   } finally {
     if (worker) worker.terminate();
@@ -1676,12 +1709,12 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
         useStockfish,
         baseDepth,
         hashMb,
-        (gInc, mInc, cutInc, deepInc, newBrills, newNears) => {
+        (gInc, mInc, sacInc, cutInc, deepInc, newBrills, newNears) => {
           gamesDone += gInc;
           totalUserMoves += mInc;
+          totalSacsFound += sacInc;
           totalTriageCut += cutInc;
           totalDeepChecked += deepInc;
-          totalSacsFound = totalTriageCut + totalDeepChecked;
           for (const b of newBrills) brillMap.set(b._id, b);
           for (const nm of newNears) nearMap.set(nm._id, nm);
           syncUi(false);
@@ -1786,7 +1819,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v22 REPORT ===`,
+    `=== BRILLIANT COUNTER v23 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
