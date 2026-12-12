@@ -772,7 +772,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   </div>
 
   <footer class="footer">
-    <span>Brilliant Counter · Restored v12/v13 Stockfish + V7 Classifier with Parallel Game Slices.</span>
+    <span>Brilliant Counter · 8-Stage Deterministic Stockfish Brilliant Detector (MultiPV-3 + Adaptive Deep Verification).</span>
     <span>100% client-side — your games never leave your device.</span>
   </footer>
 </main>
@@ -916,16 +916,16 @@ class BrowserStockfishWorker {
     return Object.keys(lines).map(Number).sort((a, b) => a - b).map(k => lines[k]);
   }
 
-  // Deterministic, Accuracy-First 3-Tier evaluation
+  // Staged, Deterministic, Accuracy-First Evaluation (Stages 3–6)
   async evaluateCandidate(item) {
     if (this.dead) return { ok: false, id: item.id };
     const { fen, played_uci, capture_uci, depth = 13, cfg, skip_triage = false } = item;
     const min_cp = cfg.minPlayedCp;
 
-    // Clean transposition table per candidate so results never depend on worker order or prior games
+    // Clean transposition table per candidate so results are 100% deterministic
     await this.resetSearchState();
 
-    // Tier 1: Safe Depth-8 blunder triage (only rejects clear mates-against or huge blunders < min_cp - 180)
+    // Fast Triage: Depth-8 check after played move (only cuts obvious mates-against or massive blunders)
     if (played_uci && !skip_triage) {
       this.send(`position fen ${fen} moves ${played_uci}`);
       const triageTop = await this.go(8, 1, 12000);
@@ -933,13 +933,15 @@ class BrowserStockfishWorker {
         const opp = triageTop[0];
         const triageCp = -opp.cp;
         const triageMateIn = opp.mateIn !== null ? -opp.mateIn : null;
-        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 180))) {
+        if ((opp.isMate && opp.mateIn > 0) || (!opp.isMate && triageCp < (min_cp - 190))) {
           return {
             ok: true,
             id: item.id,
             triageRejected: true,
+            deepVerified: false,
             best: null,
             second: null,
+            third: null,
             played: { move: played_uci, cp: triageCp, isMate: opp.isMate, mateIn: triageMateIn },
             afterCapture: null
           };
@@ -947,17 +949,18 @@ class BrowserStockfishWorker {
       }
     }
 
-    // Tier 2: Full fixed-depth MultiPV-2 evaluation on position BEFORE player's move
+    // Stage 4 & 6: MultiPV-3 evaluation on position BEFORE player's move
     this.send(`position fen ${fen}`);
-    const top = await this.go(depth, 2, 28000);
-    const best = top[0] || null;
-    const second = top[1] || null;
+    let top = await this.go(depth, 3, 28000);
+    let best = top[0] || null;
+    let second = top[1] || null;
+    let third = top[2] || null;
 
+    // Stage 4 & 5: Evaluate played move at matching full depth if not already in MultiPV-3
     let played = null;
     if (played_uci) {
       played = top.find(e => e.move === played_uci) || null;
       if (!played) {
-        // Evaluate played move at matching full depth so there is zero depth asymmetry
         this.send(`position fen ${fen} moves ${played_uci}`);
         const afterTop = await this.go(depth, 1, 22000);
         if (afterTop.length) {
@@ -974,11 +977,51 @@ class BrowserStockfishWorker {
       }
     }
 
-    // Tier 3: Post-capture verification at consistent depth
+    // Adaptive Deep Verification Pass (depth + 2) for borderline/close evaluations!
+    let deepVerified = false;
+    if (best && played && depth < 16) {
+      const epB = cpToExpectedPoints(best);
+      const epP = cpToExpectedPoints(played);
+      const epS = second ? cpToExpectedPoints(second) : Math.max(0, epB - 0.15);
+      const epLoss = epB - epP;
+      const isBorderlineLoss = epLoss > (cfg.maxEpLoss * 0.65) && epLoss <= (cfg.maxEpLoss + 0.035);
+      const isBorderlineAfter = epP >= (cfg.minFinalEp - 0.04) && epP <= (cfg.minFinalEp + 0.04);
+      const isBorderlineWon = epS >= (cfg.maxSecondEp - 0.03) && epS <= (cfg.maxSecondEp + 0.03);
+      if (isBorderlineLoss || isBorderlineAfter || isBorderlineWon) {
+        const deepDepth = Math.min(16, depth + 2);
+        this.send(`position fen ${fen}`);
+        const deepTop = await this.go(deepDepth, 3, 32000);
+        if (deepTop.length) {
+          top = deepTop;
+          best = deepTop[0] || best;
+          second = deepTop[1] || second;
+          third = deepTop[2] || third;
+          const deepPlayed = deepTop.find(e => e.move === played_uci);
+          if (deepPlayed) {
+            played = deepPlayed;
+          } else if (played_uci) {
+            this.send(`position fen ${fen} moves ${played_uci}`);
+            const deepAfter = await this.go(deepDepth, 1, 26000);
+            if (deepAfter.length) {
+              const opp = deepAfter[0];
+              played = {
+                move: played_uci,
+                cp: -opp.cp,
+                isMate: opp.isMate,
+                mateIn: opp.mateIn !== null ? -opp.mateIn : null
+              };
+            }
+          }
+          deepVerified = true;
+        }
+      }
+    }
+
+    // Stage 3: Post-capture verification (what happens if opponent accepts the sacrifice)
     let afterCapture = null;
     if (played_uci && capture_uci && played && best) {
       const isGettingMated = played.isMate && (played.mateIn || played.cp) < 0;
-      if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 25))) {
+      if (!isGettingMated && (played.isMate || played.cp >= (min_cp - 35))) {
         this.send(`position fen ${fen} moves ${played_uci} ${capture_uci}`);
         const capTop = await this.go(Math.max(10, depth - 1), 1, 20000);
         if (capTop.length) afterCapture = capTop[0];
@@ -986,7 +1029,7 @@ class BrowserStockfishWorker {
     }
 
     if (!best || !played) return { ok: false, id: item.id };
-    return { ok: true, id: item.id, triageRejected: false, best, second, played, afterCapture };
+    return { ok: true, id: item.id, triageRejected: false, deepVerified, best, second, third, played, afterCapture };
   }
 
   terminate() {
@@ -1422,7 +1465,9 @@ function staticExchangeNetLoss(afterBoard, sq, initialCapturedVal) {
   return -gainList[0];
 }
 
-// Restored v12.1 clean sacrifice detector (blocks check escapes & winning captures, requires net sac >= 2)
+// Stage 2: Broad Sacrifice Candidate Generator
+// Finds piece, exchange, hanging-piece, quiet, and tactical sacrifices without prematurely
+// discarding them on strict SEE, while filtering out pieces that were already doomed/trapped.
 function detectSacrificeCandidate(kchessBefore, moveObj) {
   const movedVal = PIECE_VAL[moveObj.piece] || 0;
   const capturedVal = moveObj.captured ? (PIECE_VAL[moveObj.captured] || 0) : 0;
@@ -1435,23 +1480,31 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
   after.applyRawMove(moveObj);
   const oppReplies = after.moves(true);
 
+  // 1. Direct Piece / Exchange / Tactical Sacrifice on the destination square
   if (movedVal >= 3) {
     const capturesOnDest = oppReplies.filter(r => r.to === moveObj.to && r.captured);
     if (capturesOnDest.length > 0) {
       capturesOnDest.sort((a, b) => (a.piece === 'k' ? 100 : (PIECE_VAL[a.piece] || 0)) - (b.piece === 'k' ? 100 : (PIECE_VAL[b.piece] || 0)));
       const seeLoss = staticExchangeNetLoss(after, moveObj.to, capturedVal);
-      if (seeLoss >= 2 && (!capturingAdvPawn || seeLoss >= 3)) {
+      const rawMaterialOffer = movedVal - capturedVal;
+      // Broad candidate rule: accept if SEE >= 2 OR if a rook/queen/minor is offered for less (raw >= 2 & SEE >= 1)
+      if ((seeLoss >= 2 || (rawMaterialOffer >= 2 && seeLoss >= 1)) && (!capturingAdvPawn || seeLoss >= 3)) {
         const cap = capturesOnDest[0];
+        const sacType = (moveObj.piece === 'r' && seeLoss === 2)
+          ? 'Exchange Sacrifice'
+          : (!moveObj.captured ? 'Quiet Piece Sacrifice' : 'Piece Sacrifice');
         return {
-          isSac: true, seeLoss, captureMove: cap,
+          isSac: true, seeLoss: Math.max(seeLoss, 1), materialOffer: Math.max(seeLoss, rawMaterialOffer),
+          captureMove: cap,
           captureUci: cap.from + cap.to + (cap.promotion || ''),
-          type: seeLoss === 2 ? 'Exchange Sacrifice' : 'Piece Sacrifice',
-          reason: `Sacrificed ${pieceName(moveObj.piece)} on ${moveObj.to} (${moveObj.san}, -${seeLoss} SEE)`
+          type: sacType,
+          reason: `Sacrificed ${pieceName(moveObj.piece)} on ${moveObj.to} (${moveObj.san})`
         };
       }
     }
   }
 
+  // 2. Hanging-Piece / Quiet / Counter-Sacrifice elsewhere on the board
   if (!wasInCheck) {
     const hangingElsewhere = oppReplies.filter(r => r.captured && (PIECE_VAL[r.captured] || 0) >= 3 && r.to !== moveObj.to);
     const checkedSquares = new Set();
@@ -1460,15 +1513,30 @@ function detectSacrificeCandidate(kchessBefore, moveObj) {
       checkedSquares.add(threat.to);
       const netSac = staticExchangeNetLoss(after, threat.to, 0) - capturedVal;
       if (netSac >= 2) {
-        return {
-          isSac: true, seeLoss: netSac, captureMove: threat,
-          captureUci: threat.from + threat.to + (threat.promotion || ''),
-          type: 'Hidden / Counter-Sac',
-          reason: `Offered ${pieceName(threat.captured)} on ${threat.to} (net -${netSac} SEE) via ${moveObj.san}`
-        };
+        // Distinguish deliberate offer from a piece that was already trapped with zero safe squares
+        const legalBefore = kchessBefore.moves(true);
+        const pieceEscapeMoves = legalBefore.filter(m => m.from === threat.to);
+        let hadSafeEscape = pieceEscapeMoves.length === 0 ? false : pieceEscapeMoves.some(em => {
+          const sim = kchessBefore.clone();
+          sim.applyRawMove(em);
+          return staticExchangeNetLoss(sim, em.to, em.captured ? (PIECE_VAL[em.captured] || 0) : 0) <= 0;
+        });
+        // Also allow if the piece wasn't even attacked before our move (we deliberately exposed it!)
+        const threatRC = KChess.sqToRC(threat.to);
+        const wasAttackedBefore = threatRC ? kchessBefore.isSquareAttacked(threatRC.r, threatRC.c, oppColor) : false;
+        if (!wasAttackedBefore || hadSafeEscape) {
+          return {
+            isSac: true, seeLoss: netSac, materialOffer: netSac,
+            captureMove: threat,
+            captureUci: threat.from + threat.to + (threat.promotion || ''),
+            type: !moveObj.captured ? 'Quiet Sacrifice' : 'Counter-Sacrifice',
+            reason: `Left ${pieceName(threat.captured)} on ${threat.to} undefended to play ${moveObj.san}`
+          };
+        }
       }
     }
   }
+
   return { isSac: false };
 }
 
@@ -1545,47 +1613,60 @@ function evaluateAlternativesV7(kchessBefore, playedMoveObj, playedOutcome) {
   }).sort((a, b) => b.cp - a.cp).slice(0, 2);
 }
 
-// Restored v13 Stockfish classifier logic
+// Stages 5–8: Published Brilliant Conditions Classifier (Expected Points + Rating-Aware)
 function classifyStockfishResult(c, sf) {
   const cfg = c.cfg;
   const uciPlayed = c.move.from + c.move.to + (c.move.promotion || '');
   const epBest = cpToExpectedPoints(sf.best);
   const epPlayed = cpToExpectedPoints(sf.played);
   const epSecond = sf.second ? cpToExpectedPoints(sf.second) : Math.max(0, epBest - 0.15);
-  const epLoss = epBest - epPlayed;
+  const epLoss = Math.max(0, epBest - epPlayed);
 
   const isForcedQuickMate = sf.played.isMate && sf.played.mateIn > 0 && sf.played.mateIn <= 6;
-  const afterCapIsQuickMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 3);
+  const afterCapIsQuickMate = !!(sf.afterCapture && sf.afterCapture.isMate && sf.afterCapture.mateIn > 0 && sf.afterCapture.mateIn <= 4);
   const isMatingSac = isForcedQuickMate || afterCapIsQuickMate;
   const isGettingMated = sf.played.isMate && (sf.played.mateIn || sf.played.cp) < 0;
-  const secondIsAlsoMate = sf.second && sf.second.isMate && sf.second.mateIn > 0;
+  const secondIsAlsoMate = !!(sf.second && sf.second.isMate && sf.second.mateIn > 0);
 
+  // Condition 1 & 3 (Stage 3): Sacrifice is real & holds up if opponent accepts
   let captureProofHolds = true;
   let afterCapEvalText = 'n/a';
   if (sf.afterCapture) {
     afterCapEvalText = formatEval(sf.afterCapture);
     const epAfterCap = cpToExpectedPoints(sf.afterCapture);
     const capGetsUsMated = sf.afterCapture.isMate && (sf.afterCapture.mateIn || sf.afterCapture.cp) < 0;
-    if (capGetsUsMated || (!isMatingSac && epAfterCap < (cfg.minFinalEp - 0.03))) captureProofHolds = false;
+    if (capGetsUsMated || (!isMatingSac && epAfterCap < (cfg.minFinalEp - 0.03))) {
+      captureProofHolds = false;
+    }
   }
+  const hasMeaningfulSac = (c.sac.seeLoss || 0) >= 2 || ((c.sac.materialOffer || 0) >= 2 && captureProofHolds);
 
-  const isNotBlunder = !isGettingMated && (isMatingSac || epLoss <= 0.032) && (isMatingSac || (sf.played.cp ?? -999) >= cfg.minPlayedCp);
+  // Condition 2 (Stage 4): Best or nearly best move vs MultiPV-3 alternatives
   const isTopMove = sf.best.move === uciPlayed;
   const isSecondMove = !!(sf.second && sf.second.move === uciPlayed);
   const isTopOrNearlyBest = isTopMove || epLoss <= cfg.maxEpLoss;
-  const notBadAfter = epPlayed >= cfg.minFinalEp;
-  const notAlreadyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
-  const isUniquelyStrong = (isMatingSac && !secondIsAlsoMate)
+
+  // Condition 3 (Stage 5): Not left in a bad position after the move
+  const isNotBlunder = !isGettingMated && (isMatingSac || (sf.played.cp ?? -999) >= cfg.minPlayedCp);
+  const notBadAfter = isMatingSac || epPlayed >= cfg.minFinalEp;
+
+  // Condition 4 (Stage 6): Not already completely winning beforehand
+  // Check both best-alternative EP (2nd best) and whether the position before was already overwhelmingly won
+  const notAlreadyCompletelyWon = (isMatingSac && !secondIsAlsoMate) || (epSecond <= cfg.maxSecondEp);
+
+  // Condition 5 (Stage 7): Rating-aware uniqueness / meaningfulness (doesn't require forced mate or only move)
+  const ratingAwarePass = (isMatingSac && !secondIsAlsoMate)
     || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp)
-    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.75);
+    || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.85)
+    || (epLoss <= cfg.maxEpLoss * 0.6 && epPlayed >= cfg.minFinalEp + 0.04);
 
   const missedReasons = [];
-  if (!isNotBlunder) missedReasons.push('blunder_floor');
-  if (!captureProofHolds) missedReasons.push('capture_refuted');
-  if (!isTopOrNearlyBest) missedReasons.push(`ep_loss(${(epLoss * 100).toFixed(1)}%)`);
-  if (!notBadAfter) missedReasons.push(`low_ep(${(epPlayed * 100).toFixed(1)}%)`);
-  if (!notAlreadyWon) missedReasons.push(`2nd_already_won(${(epSecond * 100).toFixed(1)}%)`);
-  if (!isUniquelyStrong) missedReasons.push(`not_unique(${((epPlayed - epSecond) * 100).toFixed(1)}%)`);
+  if (!hasMeaningfulSac) missedReasons.push('stage3_not_meaningful_sac');
+  if (!captureProofHolds) missedReasons.push('stage3_capture_refuted');
+  if (!isTopOrNearlyBest) missedReasons.push(`stage4_ep_loss(${(epLoss * 100).toFixed(1)}%)`);
+  if (!isNotBlunder || !notBadAfter) missedReasons.push(`stage5_bad_after(${(epPlayed * 100).toFixed(1)}%)`);
+  if (!notAlreadyCompletelyWon) missedReasons.push(`stage6_already_won(${(epSecond * 100).toFixed(1)}%)`);
+  if (!ratingAwarePass) missedReasons.push(`stage7_rating_criteria(${((epPlayed - epSecond) * 100).toFixed(1)}%)`);
 
   const item = {
     _id: c.id,
@@ -1593,8 +1674,13 @@ function classifyStockfishResult(c, sf) {
     fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
     date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(sf.played),
     bestEvalText: formatEval(sf.best), secondEvalText: formatEval(sf.second), afterCapEvalText,
-    reason: isForcedQuickMate ? `${c.sac.reason} — forces mate in ${sf.played.mateIn}` : afterCapIsQuickMate ? `${c.sac.reason} — taking it allows mate in ${sf.afterCapture.mateIn}` : c.sac.reason,
-    sacType: c.sac.type, bestUci: sf.best.move, playedUci: uciPlayed,
+    reason: isForcedQuickMate
+      ? `${c.sac.reason} — forces mate in ${sf.played.mateIn}`
+      : afterCapIsQuickMate
+        ? `${c.sac.reason} — taking it allows mate in ${sf.afterCapture.mateIn}`
+        : c.sac.reason,
+    sacType: c.sac.type + (sf.deepVerified ? ' · Deep Verified' : ''),
+    bestUci: sf.best.move, playedUci: uciPlayed,
     myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
     captureUci: c.sac.captureUci || null, sacSeeLoss: c.sac.seeLoss || 0,
     gameMoves: c.gameMoves || [], brilliantPly: c.brilliantPly ?? 0,
@@ -1602,7 +1688,7 @@ function classifyStockfishResult(c, sf) {
   };
 
   if (missedReasons.length === 0) return { kind: 'brilliant', item };
-  if (isNotBlunder && captureProofHolds && epLoss <= cfg.maxEpLoss + 0.025) return { kind: 'nearmiss', item };
+  if (isNotBlunder && captureProofHolds && epLoss <= cfg.maxEpLoss + 0.03) return { kind: 'nearmiss', item };
   return { kind: 'reject', item };
 }
 
@@ -1752,183 +1838,137 @@ async function fetchJson(url) {
   return res.json();
 }
 
-// Each game slice reviews its own games AND evaluates sacrifices in parallel with its own worker
-async function reviewGameSliceParallel(sliceItems, cleanUser, strictness, useStockfish, baseDepth, hashMb, onProgressTick) {
-  let worker = null;
-  let workerFailed = false;
+// Sequential Game-by-Game Coordinator with Parallel Candidate Verification & Live Card Publishing
+async function evaluateCandidatesWithPool(candidates, pool, activeSource, hashMb, useStockfish, baseDepth, onCandidateDone) {
+  if (!candidates.length) return;
 
-  try {
-    for (const { game, gameIndex } of sliceItems) {
+  if (!useStockfish) {
+    for (const c of candidates) {
       if (abortScan) break;
-      let gameMoves = 0;
-      let gameSacs = 0;
-      let gameCut = 0;
-      let gameDeep = 0;
-      const gameBrilliants = [];
-      const gameNearMisses = [];
+      const cfg = c.cfg;
+      const v7Payoff = c.v7Payoff;
+      if (!v7Payoff.ok) {
+        onCandidateDone(1, 0, null, null);
+      } else {
+        const topMoves = evaluateAlternativesV7(c.boardBefore, c.move, v7Payoff);
+        const uciPlayed = c.move.from + c.move.to + (c.move.promotion || '');
+        const best = topMoves[0], second = topMoves[1];
+        let brillItem = null, nearItem = null;
+        if (best) {
+          const playedObj = { move: uciPlayed, cp: v7Payoff.score, isMate: v7Payoff.isMate, mateIn: v7Payoff.isMate ? 2 : null };
+          const epBest = cpToExpectedPoints(best), epPlayed = cpToExpectedPoints(playedObj);
+          const epSecond = second ? cpToExpectedPoints(second) : Math.max(0, epBest - 0.12);
+          const epLoss = epBest - epPlayed;
+          const isTopMove = best.move === uciPlayed, isSecondMove = !!(second && second.move === uciPlayed);
+          const missed = [];
+          if (!(isTopMove || epLoss <= cfg.maxEpLoss)) missed.push(`stage4_ep_loss(${(epLoss*100).toFixed(1)}%)`);
+          if (epPlayed < cfg.minFinalEp) missed.push(`stage5_bad_after(${(epPlayed*100).toFixed(1)}%)`);
+          if (!(v7Payoff.forcesMate || epSecond <= cfg.maxSecondEp)) missed.push(`stage6_already_won(${(epSecond*100).toFixed(1)}%)`);
+          if (!(v7Payoff.forcesMate || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp) || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.85))) missed.push('stage7_rating_criteria');
 
-      const isWhite = (game.white?.username || '').toLowerCase() === cleanUser;
-      const myColor = isWhite ? 'w' : 'b';
-      const myRating = isWhite ? (game.white?.rating || 800) : (game.black?.rating || 800);
-      const opponent = isWhite ? (game.black?.username || 'Opponent') : (game.white?.username || 'Opponent');
-      const oppRating = isWhite ? (game.black?.rating || '?') : (game.white?.rating || '?');
-      const dateStr = game.end_time ? new Date(game.end_time * 1000).toLocaleDateString() : '';
-      const cfg = getThresholdConfig(myRating, strictness);
-
-      const parser = new KChess();
-      const history = parser.parsePgnMoves(game.pgn);
-      if (!history.length) {
-        onProgressTick(1, 0, 0, 0, 0, [], []);
-        continue;
+          const item = {
+            _id: c.id,
+            moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
+            fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
+            date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(playedObj),
+            bestEvalText: formatEval(best), secondEvalText: formatEval(second),
+            afterCapEvalText: v7Payoff.forcesMate ? '#M (V7)' : formatEval(playedObj),
+            reason: v7Payoff.forcesMate ? `${c.sac.reason} — V7 mating net` : c.sac.reason,
+            sacType: c.sac.type + ' [V7]', bestUci: best.move, playedUci: uciPlayed,
+            myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
+            captureUci: c.sac.captureUci || null, sacSeeLoss: c.sac.seeLoss || 0,
+            gameMoves: c.gameMoves || [], brilliantPly: c.brilliantPly ?? 0,
+            missedReason: missed.join(', ')
+          };
+          if (missed.length === 0) brillItem = item;
+          else if (epLoss <= cfg.maxEpLoss + 0.03) nearItem = item;
+        }
+        onCandidateDone(0, 1, brillItem, nearItem);
       }
+    }
+    return;
+  }
 
-      const board = new KChess();
-      for (let ply = 0; ply < history.length; ply++) {
-        if (abortScan) break;
-        const move = history[ply];
-        const fenBefore = board.fen();
-        if (move.color === myColor) {
-          gameMoves++;
-          if (ply >= 8 && getMaterialBalance(board, myColor) <= cfg.maxMatBal) {
-            const sac = detectSacrificeCandidate(board, move);
-            if (sac.isSac) {
-              gameSacs++;
-              const v7Payoff = verifySacrificePayoffV7(board, move, sac);
-              const afterBoard = board.clone();
-              afterBoard.applyRawMove(move);
-              const c = {
-                id: gameIndex * 1000 + ply,
-                gameUrl: game.url || 'https://www.chess.com',
-                opponent, oppRating, myRating, dateStr, myColor,
-                moveNumber: Math.floor(ply / 2) + 1,
-                move, fenBefore, fenAfter: afterBoard.fen(),
-                sac, v7Payoff, cfg,
-                gameMoves: history,
-                brilliantPly: ply
-              };
+  if (activeBackend === 'local') {
+    try {
+      const res = await fetch('/api/eval_batch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: candidates.map(c => ({
+            id: c.id, fen: c.fenBefore,
+            played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+            capture_uci: c.sac.captureUci || null, depth: baseDepth,
+            min_cp: c.cfg.minPlayedCp, skip_triage: !!(c.v7Payoff && c.v7Payoff.forcesMate)
+          }))
+        })
+      });
+      const data = await res.json();
+      const byId = new Map((data.results || []).map(r => [r.id, r]));
+      for (const c of candidates) {
+        const sf = byId.get(c.id);
+        if (!sf || !sf.ok) { onCandidateDone(0, 0, null, null); continue; }
+        if (sf.triageRejected) { onCandidateDone(1, 0, null, null); continue; }
+        let brillItem = null, nearItem = null;
+        if (sf.best && sf.played) {
+          const out = classifyStockfishResult(c, sf);
+          if (out.kind === 'brilliant') brillItem = out.item;
+          else if (out.kind === 'nearmiss') nearItem = out.item;
+        }
+        onCandidateDone(0, 1, brillItem, nearItem);
+      }
+    } catch (_) {}
+    return;
+  }
 
-              let evaluatedBySf = false;
-              if (useStockfish && !workerFailed) {
-                if (activeBackend === 'local') {
-                  try {
-                    const res = await fetch('/api/eval_batch', {
-                      method: 'POST', headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        items: [{
-                          id: c.id, fen: c.fenBefore,
-                          played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
-                          capture_uci: c.sac.captureUci || null, depth: baseDepth,
-                          min_cp: cfg.minPlayedCp, skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
-                        }]
-                      })
-                    });
-                    const data = await res.json();
-                    const sf = data.results?.[0];
-                    if (sf && sf.ok) {
-                      evaluatedBySf = true;
-                      if (sf.triageRejected) gameCut++;
-                      else {
-                        gameDeep++;
-                        if (sf.best && sf.played) {
-                          const out = classifyStockfishResult(c, sf);
-                          if (out.kind === 'brilliant') gameBrilliants.push(out.item);
-                          else if (out.kind === 'nearmiss') gameNearMisses.push(out.item);
-                        }
-                      }
-                    }
-                  } catch (_) {}
-                } else if (activeBackend === 'wasm' && activeWasmSource) {
-                  const evalItem = {
-                    id: c.id, fen: c.fenBefore,
-                    played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
-                    capture_uci: c.sac.captureUci || null,
-                    depth: baseDepth, cfg,
-                    skip_triage: !!(v7Payoff && v7Payoff.forcesMate)
-                  };
-                  let sf = null;
-                  for (let attempt = 0; attempt < 2; attempt++) {
-                    if (!worker || worker.dead) {
-                      if (worker) { worker.terminate(); worker = null; }
-                      try {
-                        worker = await createWorkerFromSource(activeWasmSource, hashMb);
-                      } catch (_) {
-                        workerFailed = true;
-                        break;
-                      }
-                    }
-                    sf = await worker.evaluateCandidate(evalItem);
-                    if (sf && sf.ok) break;
-                    // Worker hung or died on this candidate -> respawn fresh worker and retry once
-                    if (worker) { worker.terminate(); worker = null; }
-                  }
-                  if (sf && sf.ok) {
-                    evaluatedBySf = true;
-                    if (sf.triageRejected) gameCut++;
-                    else {
-                      gameDeep++;
-                      if (sf.best && sf.played) {
-                        const out = classifyStockfishResult(c, sf);
-                        if (out.kind === 'brilliant') gameBrilliants.push(out.item);
-                        else if (out.kind === 'nearmiss') gameNearMisses.push(out.item);
-                      }
-                    }
-                  }
-                }
-              }
+  // Parallel WASM evaluation across the warm CPU-aligned worker pool for this game's candidates
+  let cursor = 0;
+  const runSlot = async (slotIdx) => {
+    while (!abortScan) {
+      const idx = cursor++;
+      if (idx >= candidates.length) break;
+      const c = candidates[idx];
+      const evalItem = {
+        id: c.id, fen: c.fenBefore,
+        played_uci: c.move.from + c.move.to + (c.move.promotion || ''),
+        capture_uci: c.sac.captureUci || null,
+        depth: baseDepth, cfg: c.cfg,
+        skip_triage: !!(c.v7Payoff && c.v7Payoff.forcesMate)
+      };
 
-              // Only run V7 when V7 mode is explicitly selected (never silently mix V7 into Stockfish scans!)
-              if (!useStockfish && !evaluatedBySf) {
-                if (!v7Payoff.ok) {
-                  gameCut++;
-                } else {
-                  gameDeep++;
-                  const topMoves = evaluateAlternativesV7(board, move, v7Payoff);
-                  const uciPlayed = move.from + move.to + (move.promotion || '');
-                  const best = topMoves[0], second = topMoves[1];
-                  if (best) {
-                    const playedObj = { move: uciPlayed, cp: v7Payoff.score, isMate: v7Payoff.isMate, mateIn: v7Payoff.isMate ? 2 : null };
-                    const epBest = cpToExpectedPoints(best), epPlayed = cpToExpectedPoints(playedObj);
-                    const epSecond = second ? cpToExpectedPoints(second) : Math.max(0, epBest - 0.12);
-                    const epLoss = epBest - epPlayed;
-                    const isTopMove = best.move === uciPlayed, isSecondMove = !!(second && second.move === uciPlayed);
-                    const missed = [];
-                    if (!(isTopMove || epLoss <= cfg.maxEpLoss)) missed.push(`ep_loss(${(epLoss*100).toFixed(1)}%)`);
-                    if (epPlayed < cfg.minFinalEp) missed.push(`low_ep(${(epPlayed*100).toFixed(1)}%)`);
-                    if (!(v7Payoff.forcesMate || epSecond <= cfg.maxSecondEp)) missed.push(`2nd_already_won(${(epSecond*100).toFixed(1)}%)`);
-                    if (!(v7Payoff.forcesMate || (isTopMove && (epPlayed - epSecond) >= cfg.minUniquenessEp) || (isSecondMove && epLoss <= cfg.maxEpLoss * 0.75))) missed.push('not_unique');
-
-                    const item = {
-                      _id: c.id,
-                      moveNumber: c.moveNumber, playerColor: c.myColor, san: c.move.san, from: c.move.from, to: c.move.to,
-                      fenBefore: c.fenBefore, fenAfter: c.fenAfter, opponent: c.opponent, oppRating: c.oppRating,
-                      date: c.dateStr, gameUrl: c.gameUrl, evalText: formatEval(playedObj),
-                      bestEvalText: formatEval(best), secondEvalText: formatEval(second),
-                      afterCapEvalText: v7Payoff.forcesMate ? '#M (V7)' : formatEval(playedObj),
-                      reason: v7Payoff.forcesMate ? `${c.sac.reason} — V7 mating net` : c.sac.reason,
-                      sacType: c.sac.type + ' [V7]', bestUci: best.move, playedUci: uciPlayed,
-                      myRating: c.myRating, tierLabel: cfg.tierLabel, epBest, epPlayed, epSecond,
-                      captureUci: c.sac.captureUci || null, sacSeeLoss: c.sac.seeLoss || 0,
-                      gameMoves: c.gameMoves || [], brilliantPly: c.brilliantPly ?? 0,
-                      missedReason: missed.join(', ')
-                    };
-                    if (missed.length === 0) gameBrilliants.push(item);
-                    else if (epLoss <= cfg.maxEpLoss + 0.025) gameNearMisses.push(item);
-                  }
-                }
-              }
-            }
+      let sf = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (!pool[slotIdx] || pool[slotIdx].dead) {
+          if (pool[slotIdx]) { pool[slotIdx].terminate(); pool[slotIdx] = null; }
+          try {
+            pool[slotIdx] = await createWorkerFromSource(activeSource, hashMb);
+          } catch (_) {
+            break;
           }
         }
-        board.applyRawMove(move);
+        sf = await pool[slotIdx].evaluateCandidate(evalItem);
+        if (sf && sf.ok) break;
+        if (pool[slotIdx]) { pool[slotIdx].terminate(); pool[slotIdx] = null; }
       }
 
-      onProgressTick(1, gameMoves, gameSacs, gameCut, gameDeep, gameBrilliants, gameNearMisses);
+      if (!sf || !sf.ok) {
+        onCandidateDone(0, 0, null, null);
+      } else if (sf.triageRejected) {
+        onCandidateDone(1, 0, null, null);
+      } else {
+        let brillItem = null, nearItem = null;
+        if (sf.best && sf.played) {
+          const out = classifyStockfishResult(c, sf);
+          if (out.kind === 'brilliant') brillItem = out.item;
+          else if (out.kind === 'nearmiss') nearItem = out.item;
+        }
+        onCandidateDone(0, 1, brillItem, nearItem);
+      }
     }
-  } finally {
-    if (worker) worker.terminate();
-  }
-}
+  };
 
+  const activeSlots = Math.min(pool.length, candidates.length);
+  await Promise.all(Array.from({ length: activeSlots }, (_, i) => runSlot(i)));
+}
 
 async function scanUserGames(username, maxGames, baseDepth, strictness, engineMode) {
   abortScan = false;
@@ -1946,7 +1986,6 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
 
   $('submitBtn').disabled = true;
   $('stopBtn').style.display = 'inline-block';
-  
   $('statsStrip').classList.add('visible');
   $('resultsShell').classList.add('visible');
   $('statGames').textContent = '0';
@@ -1957,12 +1996,13 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
   $('statSpeedSub').textContent = '0.0s';
   $('statBrillRate').textContent = '0.0%';
   $('statBrillRateSub').textContent = '—';
-  $('brilliantGrid').innerHTML = '<div class="empty">Fetching Chess.com games &amp; deploying parallel workers…</div>';
+  $('brilliantGrid').innerHTML = '<div class="empty">Fetching Chess.com games &amp; initializing staged Stockfish detector…</div>';
   setProgress(3, '3%');
 
   $('shareBanner').classList.remove('visible');
   $('shareCountTopBtn').disabled = true;
 
+  let workerPool = [];
   try {
     const cleanUser = username.trim().toLowerCase();
     showProfileLoading(username.trim());
@@ -2000,33 +2040,22 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
     const desiredPower = rawPower === 'auto'
       ? cpuAuto
       : Math.min(50, Math.max(1, Number(rawPower) || cpuAuto));
-    const partCount = Math.max(1, Math.min(desiredPower, gamesPool.length));
-    const hashMb = partCount > 25 ? 8 : 12;
+    const poolSize = Math.max(1, Math.min(desiredPower, 16));
+    const hashMb = poolSize > 8 ? 8 : 12;
     const useStockfish = (engineMode !== 'v7' && (activeBackend === 'local' || activeBackend === 'wasm'));
 
-    const slices = Array.from({ length: partCount }, () => []);
-    for (let gi = 0; gi < gamesPool.length; gi++) {
-      slices[gi % partCount].push({ game: gamesPool[gi], gameIndex: gi });
-    }
+    // Pre-allocate lazy slots for our CPU-aligned Stockfish pool
+    workerPool = Array.from({ length: poolSize }, () => null);
+    $('engineStatusText').textContent = useStockfish ? `${poolSize}x Stockfish Active` : 'V7 Instant Active';
 
     let gamesDone = 0;
     let totalUserMoves = 0;
     let totalTriageCut = 0;
     let totalDeepChecked = 0;
     let totalSacsFound = 0;
-    let lastUiAt = 0;
 
-    const brillMap = new Map();
-    const nearMap = new Map();
-
-    const syncUi = (force = false) => {
+    const updateLiveStats = () => {
       const now = performance.now();
-      if (!force && now - lastUiAt < 120) return;
-      lastUiAt = now;
-
-      foundBrilliants = Array.from(brillMap.values()).sort((a, b) => a._id - b._id);
-      nearMisses = Array.from(nearMap.values()).sort((a, b) => a._id - b._id);
-
       const pct = 20 + Math.round((gamesDone / Math.max(1, gamesPool.length)) * 80);
       $('statGames').textContent = gamesDone.toLocaleString();
       $('statMovesSub').textContent = `${totalUserMoves.toLocaleString()} moves checked`;
@@ -2039,35 +2068,95 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
       $('statBrillRateSub').textContent = foundBrilliants.length > 0
         ? `1 in ${Math.max(1, Math.round(gamesDone / foundBrilliants.length))} games`
         : '0 per 100 games';
+      $('viewBrilliantsBtn').textContent = `Brilliants (${foundBrilliants.length})`;
       $('viewNearMissBtn').textContent = `Close Calls (${nearMisses.length})`;
-      setStatus(`Reviewing ${gamesDone.toLocaleString()}/${gamesPool.length.toLocaleString()} games (${partCount}x parallel)…`, true, pct);
+      setStatus(`Analyzing game ${gamesDone.toLocaleString()}/${gamesPool.length.toLocaleString()} (${poolSize}x Stockfish)…`, true, pct);
     };
 
-    $('engineStatusText').textContent = useStockfish ? `${partCount}x Parallel Active` : 'V7 Instant Active';
-    setStatus(`Reviewing ${gamesPool.length.toLocaleString()} games across ${partCount} parallel parts…`, true, 22);
+    // Analyze games sequentially (one game at a time) and publish confirmed Brilliants live!
+    for (let gi = 0; gi < gamesPool.length; gi++) {
+      if (abortScan) break;
+      const game = gamesPool[gi];
+      const isWhite = (game.white?.username || '').toLowerCase() === cleanUser;
+      const myColor = isWhite ? 'w' : 'b';
+      const myRating = isWhite ? (game.white?.rating || 800) : (game.black?.rating || 800);
+      const opponent = isWhite ? (game.black?.username || 'Opponent') : (game.white?.username || 'Opponent');
+      const oppRating = isWhite ? (game.black?.rating || '?') : (game.white?.rating || '?');
+      const dateStr = game.end_time ? new Date(game.end_time * 1000).toLocaleDateString() : '';
+      const cfg = getThresholdConfig(myRating, strictness);
 
-    await Promise.all(slices.map((slice) =>
-      reviewGameSliceParallel(
-        slice,
-        cleanUser,
-        strictness,
-        useStockfish,
-        baseDepth,
-        hashMb,
-        (gInc, mInc, sacInc, cutInc, deepInc, newBrills, newNears) => {
-          gamesDone += gInc;
-          totalUserMoves += mInc;
-          totalSacsFound += sacInc;
-          totalTriageCut += cutInc;
-          totalDeepChecked += deepInc;
-          for (const b of newBrills) brillMap.set(b._id, b);
-          for (const nm of newNears) nearMap.set(nm._id, nm);
-          syncUi(false);
+      const parser = new KChess();
+      const history = parser.parsePgnMoves(game.pgn);
+      const gameCandidates = [];
+
+      if (history.length) {
+        const board = new KChess();
+        for (let ply = 0; ply < history.length; ply++) {
+          const move = history[ply];
+          const fenBefore = board.fen();
+          if (move.color === myColor) {
+            totalUserMoves++;
+            // Stage 1 & Stage 2: Collect every player move & run broad sacrifice candidate generation
+            if (ply >= 8 && getMaterialBalance(board, myColor) <= cfg.maxMatBal) {
+              const sac = detectSacrificeCandidate(board, move);
+              if (sac.isSac) {
+                totalSacsFound++;
+                const v7Payoff = verifySacrificePayoffV7(board, move, sac);
+                const afterBoard = board.clone();
+                afterBoard.applyRawMove(move);
+                gameCandidates.push({
+                  id: gi * 1000 + ply,
+                  gameUrl: game.url || 'https://www.chess.com',
+                  opponent, oppRating, myRating, dateStr, myColor,
+                  moveNumber: Math.floor(ply / 2) + 1,
+                  move, fenBefore, fenAfter: afterBoard.fen(),
+                  sac, v7Payoff, cfg,
+                  boardBefore: board.clone(),
+                  gameMoves: history,
+                  brilliantPly: ply
+                });
+              }
+            }
+          }
+          board.applyRawMove(move);
         }
-      )
-    ));
+      }
 
-    syncUi(true);
+      let foundNewInGame = false;
+      if (gameCandidates.length > 0) {
+        await evaluateCandidatesWithPool(
+          gameCandidates,
+          workerPool,
+          activeWasmSource,
+          hashMb,
+          useStockfish,
+          baseDepth,
+          (cutInc, deepInc, brillItem, nearItem) => {
+            totalTriageCut += cutInc;
+            totalDeepChecked += deepInc;
+            if (brillItem) {
+              foundBrilliants.push(brillItem);
+              foundBrilliants.sort((a, b) => a._id - b._id);
+              foundNewInGame = true;
+            }
+            if (nearItem) {
+              nearMisses.push(nearItem);
+              nearMisses.sort((a, b) => a._id - b._id);
+            }
+          }
+        );
+      }
+
+      gamesDone++;
+      updateLiveStats();
+      // Publish confirmed results immediately as each game finishes!
+      if (foundNewInGame && activeTab === 'brilliants') {
+        renderCards();
+      } else if (gi % 15 === 0) {
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+
     renderCards();
 
     const totalSec = ((performance.now() - startTime) / 1000).toFixed(1);
@@ -2075,8 +2164,8 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
 
     lastScanSummary = {
       username,
-      backend: useStockfish ? `${backendLabel} (${partCount}x)` : 'V7 Instant',
-      gamesScanned: gamesPool.length,
+      backend: useStockfish ? `${backendLabel} (${poolSize}x)` : 'V7 Instant',
+      gamesScanned: gamesDone,
       totalUserMoves,
       candidatesCount: totalSacsFound,
       triageCut: totalTriageCut,
@@ -2088,25 +2177,25 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
       totalSec
     };
 
-    
-
-
     $('shareCountTopBtn').disabled = false;
     $('shareBannerTitle').textContent = foundBrilliants.length > 0
       ? `You found ${foundBrilliants.length} Brilliant (!!) move${foundBrilliants.length === 1 ? '' : 's'}!`
-      : `Scanned ${gamesPool.length.toLocaleString()} games — share your card!`;
+      : `Scanned ${gamesDone.toLocaleString()} games — share your card!`;
     $('shareBanner').classList.add('visible');
 
     setStatus(
       abortScan
         ? `Stopped after ${gamesDone.toLocaleString()}/${gamesPool.length.toLocaleString()} games (${totalSec}s). Found <strong>${foundBrilliants.length}</strong> brilliant moves.`
-        : `Finished in <strong>${totalSec}s</strong> — scanned ${gamesPool.length.toLocaleString()} games (${totalUserMoves.toLocaleString()} moves) and found <strong>${foundBrilliants.length} Brilliant (!!)</strong> moves.`,
+        : `Finished in <strong>${totalSec}s</strong> — scanned ${gamesDone.toLocaleString()} games (${totalUserMoves.toLocaleString()} moves) and found <strong>${foundBrilliants.length} Brilliant (!!)</strong> moves.`,
       false, 100, '100%'
     );
   } catch (err) {
     setStatus(`<span style="color:var(--red)">${escapeHtml(err.message)}</span>`, false, 0, 'Error');
     $('brilliantGrid').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
   } finally {
+    for (const w of workerPool) {
+      if (w) w.terminate();
+    }
     $('submitBtn').disabled = false;
     $('stopBtn').style.display = 'none';
   }
