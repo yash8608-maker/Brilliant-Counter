@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d110e">
 <meta name="description" content="Find every Brilliant (!!) sacrifice in your Chess.com games — free, fast, and 100% in your browser with Stockfish WASM.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2326c2a3'/%3E%3Cstop offset='100%25' stop-color='%23179b81'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23g)' stroke='%23ffffff' stroke-width='3'/%3E%3Ctext x='32' y='43' font-size='32' font-weight='900' text-anchor='middle' fill='%23ffffff' font-family='Inter,system-ui,sans-serif'%3E!!%3C/text%3E%3C/svg%3E">
+<meta property="og:title" content="Brilliant Counter — Free Chess.com Brilliant Move Finder">
+<meta property="og:description" content="Find every Brilliant (!!) sacrifice in your Chess.com games — 100% free, fast, and in your browser.">
 <title>Brilliant Counter — Free Chess.com Brilliant Move Finder</title>
 <style>
 :root{
@@ -227,13 +230,102 @@ button:disabled{opacity:.45;cursor:not-allowed}
   border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;
 }
 @keyframes spin{to{transform:rotate(360deg)}}
-@media(max-width:720px){
-  .options-drawer{grid-template-columns:repeat(2,1fr)}
-  .stats-strip{grid-template-columns:1fr}
-  .search-bar{flex-wrap:wrap}
-  .search-bar input{width:100%}
-  .btn-primary{flex:1}
+
+/* Player Profile Card (appears immediately on Enter) */
+.profile-card{
+  max-width:660px;margin:18px auto 0;padding:14px 16px;
+  background:linear-gradient(145deg,#15211c,var(--surface));
+  border:1px solid #2b473e;border-radius:16px;
+  display:none;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  box-shadow:0 10px 28px rgba(0,0,0,.28);
 }
+.profile-card.visible{display:flex}
+.profile-left{display:flex;align-items:center;gap:13px;min-width:0}
+.pfp-wrap{
+  width:54px;height:54px;border-radius:14px;overflow:hidden;flex-shrink:0;
+  background:linear-gradient(135deg,#1d362e,#14211d);
+  border:2px solid var(--cyan);display:grid;place-items:center;
+  font-size:20px;font-weight:900;color:var(--cyan);
+  box-shadow:0 0 18px rgba(38,194,163,.22);
+}
+.pfp-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.profile-info{min-width:0}
+.profile-name-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.profile-name{font-size:17px;font-weight:850;color:var(--text);letter-spacing:-.02em}
+.title-badge{
+  font-size:10px;font-weight:900;padding:2px 6px;border-radius:6px;
+  background:#7c2d12;color:#fed7aa;letter-spacing:.04em;
+}
+.profile-sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.btn-cyan{
+  background:linear-gradient(135deg,var(--cyan),#1a9c82);color:#061a15;
+  padding:9px 15px;font-size:13px;font-weight:800;border-radius:10px;
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+}
+.btn-cyan:hover:not(:disabled){filter:brightness(1.08)}
+
+/* Viral Share CTA Banner */
+.share-banner{
+  max-width:780px;margin:0 auto 22px;padding:14px 18px;
+  background:linear-gradient(135deg,rgba(38,194,163,.13),rgba(129,182,76,.10));
+  border:1px solid #2b5449;border-radius:16px;
+  display:none;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+}
+.share-banner.visible{display:flex}
+.share-banner-text strong{display:block;font-size:14.5px;color:var(--text)}
+.share-banner-text span{font-size:12.5px;color:var(--muted)}
+.share-banner-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* Share Modal */
+.modal-backdrop{
+  position:fixed;inset:0;background:rgba(6,10,8,.82);backdrop-filter:blur(6px);
+  display:none;align-items:center;justify-content:center;padding:16px;z-index:999;
+}
+.modal-backdrop.open{display:flex}
+.modal-box{
+  width:100%;max-width:680px;background:var(--surface);border:1px solid var(--line-strong);
+  border-radius:18px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.6);
+  display:flex;flex-direction:column;gap:14px;max-height:92vh;overflow:auto;
+}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.modal-head h3{margin:0;font-size:16px;color:var(--text)}
+.modal-preview{
+  width:100%;border-radius:12px;overflow:hidden;border:1px solid var(--line);
+  background:#0a0e0b;display:flex;justify-content:center;align-items:center;
+}
+.modal-preview img{width:100%;height:auto;max-height:58vh;object-fit:contain;display:block}
+.modal-actions{display:flex;gap:10px;flex-wrap:wrap}
+.modal-actions button{flex:1;min-height:44px}
+
+/* Better Mobile Responsiveness */
+@media(max-width:720px){
+  main{padding:16px 14px 64px}
+  .nav{margin-bottom:26px}
+  .hero{margin-bottom:20px}
+  .hero p{font-size:14.5px}
+  .options-drawer{grid-template-columns:repeat(2,1fr)}
+  .stats-strip{grid-template-columns:repeat(3,1fr);gap:8px}
+  .stat-card{padding:11px 8px}
+  .stat-val{font-size:23px}
+  .stat-label{font-size:9.5px}
+  .stat-sub{font-size:10.5px}
+  .search-bar{flex-wrap:wrap;padding:7px}
+  .search-bar input{width:100%;padding:11px 12px}
+  .btn-icon,.btn-primary,.btn-danger{min-height:44px}
+  .btn-primary{flex:1}
+  .profile-card{padding:12px 14px}
+  .share-banner{padding:13px 14px}
+  .share-banner-actions{width:100%}
+  .share-banner-actions button{flex:1;min-height:42px}
+  .results-bar{flex-direction:column;align-items:stretch}
+  .tabs{width:100%;display:grid;grid-template-columns:1fr 1fr}
+  .toolbar{justify-content:space-between}
+  .toolbar .btn-subtle{flex:1;text-align:center;min-height:38px}
+  .grid{grid-template-columns:1fr}
+  .card-actions{flex-wrap:wrap}
+  .card-actions button,.card-actions a{min-height:40px;display:inline-flex;align-items:center;justify-content:center}
+}
+
 </style>
 </head>
 <body>
@@ -306,6 +398,20 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
   </section>
 
+  <section class="profile-card" id="profileCard">
+    <div class="profile-left">
+      <div class="pfp-wrap" id="profileAvatar">?</div>
+      <div class="profile-info">
+        <div class="profile-name-row">
+          <span class="profile-name" id="profileUsername">Player</span>
+          <span class="title-badge" id="profileTitle" style="display:none"></span>
+        </div>
+        <div class="profile-sub" id="profileMeta">Loading Chess.com profile…</div>
+      </div>
+    </div>
+    <button type="button" class="btn-cyan" id="shareCountTopBtn" disabled>✦ Share Count Card</button>
+  </section>
+
   <section class="progress-card" id="progressCard">
     <div class="progress-top">
       <div class="progress-left" id="status">Ready.</div>
@@ -334,6 +440,17 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
   </section>
 
+  <section class="share-banner" id="shareBanner">
+    <div class="share-banner-text">
+      <strong id="shareBannerTitle">Flex your Brilliant (!!) count!</strong>
+      <span>Download your custom Brilliant Card or challenge a friend to beat your score.</span>
+    </div>
+    <div class="share-banner-actions">
+      <button type="button" class="btn-cyan" id="shareCountBannerBtn">✦ Share Count Image</button>
+      <button type="button" class="btn-subtle" id="challengeFriendBtn">Challenge a Friend ↗</button>
+    </div>
+  </section>
+
   <section class="results-shell" id="resultsShell">
     <div class="results-bar">
       <div class="tabs">
@@ -349,6 +466,22 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
     <div class="grid" id="brilliantGrid"></div>
   </section>
+
+  <div class="modal-backdrop" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="shareModalTitle">Share Brilliant Card</h3>
+        <button type="button" class="btn-subtle" id="closeShareModalBtn">✕ Close</button>
+      </div>
+      <div class="modal-preview">
+        <img id="sharePreviewImg" alt="Shareable Brilliant Counter card preview">
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-cyan" id="nativeShareImgBtn">Share Image ↗</button>
+        <button type="button" class="btn-primary" id="downloadShareImgBtn">Download PNG ↓</button>
+      </div>
+    </div>
+  </div>
 
   <footer class="footer">
     <span>Brilliant Counter · Powered by in-browser Stockfish WASM &amp; Elo-adaptive Expected Points.</span>
@@ -369,6 +502,10 @@ let abortScan = false;
 let foundBrilliants = [];
 let nearMisses = [];
 let lastScanSummary = null;
+let currentProfile = null;
+let activeShareBlob = null;
+let activeShareFilename = 'brilliant-counter.png';
+let activeShareText = '';
 let activeTab = 'brilliants';
 let showAllDebug = false;
 
@@ -1176,8 +1313,9 @@ function renderCards() {
       </div>
       <div class="card-actions">
         <button type="button" id="toggle-${activeTab}-${idx}" class="active">After !!</button>
-        <button type="button" id="copyfen-${activeTab}-${idx}">Copy FEN</button>
-        <a href="${escapeHtml(item.gameUrl)}" target="_blank" rel="noopener">Open Game ↗</a>
+        <button type="button" id="shareimg-${activeTab}-${idx}">Share Img</button>
+        <button type="button" id="copyfen-${activeTab}-${idx}">FEN</button>
+        <a href="${escapeHtml(item.gameUrl)}" target="_blank" rel="noopener">Game ↗</a>
       </div>
     `;
 
@@ -1197,7 +1335,17 @@ function renderCards() {
     $(`copyfen-${activeTab}-${idx}`).addEventListener('click', async () => {
       await navigator.clipboard.writeText(item.fenBefore);
       $(`copyfen-${activeTab}-${idx}`).textContent = 'Copied ✓';
-      setTimeout(() => { $(`copyfen-${activeTab}-${idx}`).textContent = 'Copy FEN'; }, 1200);
+      setTimeout(() => { $(`copyfen-${activeTab}-${idx}`).textContent = 'FEN'; }, 1200);
+    });
+
+    $(`shareimg-${activeTab}-${idx}`).addEventListener('click', async () => {
+      const btn = $(`shareimg-${activeTab}-${idx}`);
+      btn.textContent = 'Rendering…';
+      try {
+        await generateAndOpenMoveCard(item);
+      } finally {
+        btn.textContent = 'Share Img';
+      }
     });
   });
 }
@@ -1297,10 +1445,20 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
   $('brilliantGrid').innerHTML = '<div class="empty">Fetching Chess.com games &amp; scanning for sacrifices…</div>';
   setProgress(3, '3%');
 
+  $('shareBanner').classList.remove('visible');
+  $('shareCountTopBtn').disabled = true;
+
   try {
     const cleanUser = username.trim().toLowerCase();
+    // Show profile card immediately and fetch PFP in parallel with archives!
+    showProfileLoading(username.trim());
+    const profilePromise = fetchPlayerProfile(cleanUser);
+
     setStatus(`Fetching archives for <strong>${escapeHtml(username)}</strong>…`, true, 6);
-    const archData = await fetchJson(`${CHESS_API}/player/${encodeURIComponent(cleanUser)}/games/archives`);
+    const [archData] = await Promise.all([
+      fetchJson(`${CHESS_API}/player/${encodeURIComponent(cleanUser)}/games/archives`),
+      profilePromise
+    ]);
     const archives = (archData.archives || []).slice().reverse();
     if (!archives.length) throw new Error('No public games found for this player.');
 
@@ -1522,6 +1680,11 @@ async function scanUserGames(username, maxGames, baseDepth, strictness, engineMo
 
     if (foundBrilliants.length > 0) $('exportPgnBtn').disabled = false;
     $('copyReportBtn').disabled = false;
+    $('shareCountTopBtn').disabled = false;
+    $('shareBannerTitle').textContent = foundBrilliants.length > 0
+      ? `You found ${foundBrilliants.length} Brilliant (!!) move${foundBrilliants.length === 1 ? '' : 's'}!`
+      : `Scanned ${gamesPool.length.toLocaleString()} games — share your card!`;
+    $('shareBanner').classList.add('visible');
 
     setStatus(
       abortScan
@@ -1591,7 +1754,7 @@ $('copyReportBtn').addEventListener('click', async () => {
   if (!lastScanSummary) return;
   const s = lastScanSummary;
   const lines = [
-    `=== BRILLIANT COUNTER v16 REPORT ===`,
+    `=== BRILLIANT COUNTER v17 REPORT ===`,
     `User: ${s.username} | Engine: ${s.backend} | Games: ${s.gamesScanned} | Moves: ${s.totalUserMoves} | Sacs: ${s.candidatesCount} | Cut: ${s.triageCut} | Deep: ${s.deepChecked} | Found: ${s.brilliantsCount} | CloseCalls: ${s.nearMissCount} | Time: ${s.totalSec}s (d${s.baseDepth}, ${s.strictness})`,
     '',
     `--- BRILLIANTS (${foundBrilliants.length}) ---`,
@@ -1612,6 +1775,381 @@ $('exportPgnBtn').addEventListener('click', () => {
   a.href = URL.createObjectURL(blob);
   a.download = `${$('username').value.trim() || 'player'}_brilliants.pgn`;
   a.click();
+});
+
+
+// ================= PLAYER PROFILE & PFP =================
+function showProfileLoading(rawName) {
+  currentProfile = { username: rawName, avatar: null, title: null, name: null };
+  $('profileCard').classList.add('visible');
+  $('profileUsername').textContent = rawName;
+  $('profileTitle').style.display = 'none';
+  $('profileAvatar').textContent = (rawName[0] || '?').toUpperCase();
+  $('profileMeta').textContent = 'Loading Chess.com profile…';
+}
+
+async function fetchPlayerProfile(cleanUser) {
+  try {
+    const p = await fetchJson(`${CHESS_API}/player/${encodeURIComponent(cleanUser)}`);
+    currentProfile = {
+      username: p.username || cleanUser,
+      avatar: p.avatar || null,
+      title: p.title || null,
+      name: p.name || null,
+      followers: p.followers || 0
+    };
+    $('profileUsername').textContent = currentProfile.username;
+    if (currentProfile.title) {
+      $('profileTitle').textContent = currentProfile.title;
+      $('profileTitle').style.display = 'inline-block';
+    }
+    if (currentProfile.avatar) {
+      $('profileAvatar').innerHTML = `<img src="${escapeHtml(currentProfile.avatar)}" alt="${escapeHtml(currentProfile.username)} avatar">`;
+    } else {
+      $('profileAvatar').textContent = (currentProfile.username[0] || '?').toUpperCase();
+    }
+    const metaParts = [];
+    if (currentProfile.name) metaParts.push(currentProfile.name);
+    if (currentProfile.followers) metaParts.push(`${currentProfile.followers.toLocaleString()} followers`);
+    $('profileMeta').textContent = metaParts.length ? metaParts.join(' · ') : 'Chess.com Player';
+  } catch (_) {
+    $('profileMeta').textContent = 'Chess.com Player';
+  }
+}
+
+// ================= SHARE IMAGE GENERATORS (CANVAS PNG) =================
+function getWatermarkText() {
+  if (location.protocol.startsWith('http') && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+    return `${location.host}${location.pathname.replace(/\/+$/, '')}`;
+  }
+  return 'yash86085.github.io/brilliant-counter';
+}
+
+function loadImageSafe(url, timeoutMs = 3500) {
+  return new Promise((resolve) => {
+    if (!url) return resolve(null);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); resolve(null); };
+    img.src = url;
+  });
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+async function openShareModalFromCanvas(canvas, title, filename, shareText) {
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+  activeShareBlob = blob;
+  activeShareFilename = filename;
+  activeShareText = shareText;
+  $('shareModalTitle').textContent = title;
+  $('sharePreviewImg').src = URL.createObjectURL(blob);
+  $('shareModal').classList.add('open');
+}
+
+async function generateAndOpenCountCard() {
+  if (!lastScanSummary) return;
+  const s = lastScanSummary;
+  const prof = currentProfile || { username: s.username, avatar: null, title: null };
+  const W = 1200, H = 630;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // 1. Rich dark emerald/obsidian background
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#0b120e');
+  bg.addColorStop(0.55, '#111d17');
+  bg.addColorStop(1, '#0c1512');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle radial cyan & green glows
+  const g1 = ctx.createRadialGradient(930, 180, 20, 930, 180, 420);
+  g1.addColorStop(0, 'rgba(38,194,163,0.22)');
+  g1.addColorStop(1, 'rgba(38,194,163,0)');
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(220, 520, 20, 220, 520, 360);
+  g2.addColorStop(0, 'rgba(155,230,107,0.12)');
+  g2.addColorStop(1, 'rgba(155,230,107,0)');
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+
+  // Subtle decorative chessboard pattern in top-right corner
+  ctx.save();
+  ctx.globalAlpha = 0.05;
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      if ((r + c) % 2 === 0) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(880 + c * 54, 24 + r * 54, 54, 54);
+      }
+    }
+  }
+  ctx.restore();
+
+  // Outer card frame
+  roundRectPath(ctx, 28, 28, W - 56, H - 56, 28);
+  ctx.strokeStyle = 'rgba(38,194,163,0.32)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Top-left Brand Header
+  roundRectPath(ctx, 64, 60, 42, 42, 11);
+  const markGrad = ctx.createLinearGradient(64, 60, 106, 102);
+  markGrad.addColorStop(0, '#26c2a3'); markGrad.addColorStop(1, '#168b74');
+  ctx.fillStyle = markGrad; ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 18px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('!!', 85, 87);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f3f7f2';
+  ctx.font = '800 22px Inter, system-ui, sans-serif';
+  ctx.fillText('BRILLIANT COUNTER', 120, 89);
+
+  // Top-right verified badge
+  roundRectPath(ctx, W - 290, 62, 226, 36, 18);
+  ctx.fillStyle = 'rgba(38,194,163,0.14)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(38,194,163,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '700 14px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('STOCKFISH VERIFIED !!', W - 177, 85);
+
+  // Player Profile Section (Left)
+  const pfpX = 64, pfpY = 148, pfpSize = 112;
+  const avatarImg = await loadImageSafe(prof.avatar);
+  ctx.save();
+  roundRectPath(ctx, pfpX, pfpY, pfpSize, pfpSize, 26);
+  ctx.clip();
+  if (avatarImg) {
+    ctx.drawImage(avatarImg, pfpX, pfpY, pfpSize, pfpSize);
+  } else {
+    ctx.fillStyle = '#183029';
+    ctx.fillRect(pfpX, pfpY, pfpSize, pfpSize);
+    ctx.fillStyle = '#26c2a3';
+    ctx.font = '900 48px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText((prof.username[0] || '?').toUpperCase(), pfpX + pfpSize / 2, pfpY + 72);
+  }
+  ctx.restore();
+  roundRectPath(ctx, pfpX, pfpY, pfpSize, pfpSize, 26);
+  ctx.strokeStyle = '#26c2a3';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  // Username & subtitle
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '850 44px Inter, system-ui, sans-serif';
+  const displayUser = prof.username.length > 18 ? prof.username.slice(0, 17) + '…' : prof.username;
+  ctx.fillText(displayUser, 198, 200);
+
+  ctx.fillStyle = '#92a898';
+  ctx.font = '600 20px Inter, system-ui, sans-serif';
+  const topElo = foundBrilliants.length ? Math.max(...foundBrilliants.map(b => Number(b.myRating) || 0)) : 0;
+  const subLine = `${prof.title ? prof.title + ' · ' : ''}Chess.com${topElo ? ' · Peak ' + topElo + ' Elo' : ''}`;
+  ctx.fillText(subLine, 198, 236);
+
+  // Giant Brilliant Count Hero (Right side)
+  roundRectPath(ctx, 780, 134, 356, 250, 26);
+  const boxGrad = ctx.createLinearGradient(780, 134, 1136, 384);
+  boxGrad.addColorStop(0, 'rgba(38,194,163,0.18)');
+  boxGrad.addColorStop(1, 'rgba(20,34,29,0.85)');
+  ctx.fillStyle = boxGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(38,194,163,0.5)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '900 118px Inter, system-ui, sans-serif';
+  ctx.fillText(String(s.brilliantsCount), 958, 276);
+
+  ctx.fillStyle = '#e8f5ef';
+  ctx.font = '800 22px Inter, system-ui, sans-serif';
+  ctx.fillText(s.brilliantsCount === 1 ? 'BRILLIANT MOVE !!' : 'BRILLIANT MOVES !!', 958, 326);
+
+  ctx.fillStyle = '#8aa89a';
+  ctx.font = '600 15px Inter, system-ui, sans-serif';
+  ctx.fillText(`Across ${s.gamesScanned.toLocaleString()} Chess.com games`, 958, 358);
+
+  // 3 Stat Cards (Bottom-Left)
+  const bestMove = foundBrilliants[0];
+  const stats = [
+    { label: 'GAMES SCANNED', val: s.gamesScanned.toLocaleString() },
+    { label: 'MOVES CHECKED', val: s.totalUserMoves.toLocaleString() },
+    { label: 'TOP BRILLIANT', val: bestMove ? `${bestMove.moveNumber}.${bestMove.playerColor === 'b' ? '...' : ''}${bestMove.san}` : '—' }
+  ];
+  stats.forEach((st, i) => {
+    const sx = 64 + i * 228;
+    const sy = 310;
+    roundRectPath(ctx, sx, sy, 210, 108, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8fa093';
+    ctx.font = '750 12px Inter, system-ui, sans-serif';
+    ctx.fillText(st.label, sx + 18, sy + 34);
+
+    ctx.fillStyle = i === 2 ? '#9be66b' : '#f3f7f2';
+    ctx.font = '850 30px Inter, system-ui, sans-serif';
+    ctx.fillText(st.val, sx + 18, sy + 80);
+  });
+
+  // Bottom Watermark Strip
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.beginPath(); ctx.moveTo(64, 520); ctx.lineTo(W - 64, 520); ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#9be66b';
+  ctx.font = '750 18px Inter, system-ui, sans-serif';
+  ctx.fillText('Can you beat my Brilliant count?', 64, 560);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#8fa093';
+  ctx.font = '600 17px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(`✦ ${getWatermarkText()}`, W - 64, 560);
+
+  const shareText = `I found ${s.brilliantsCount} Brilliant (!!) moves across ${s.gamesScanned} Chess.com games on Brilliant Counter! Check yours: https://${getWatermarkText()}/?user=${encodeURIComponent(prof.username)}`;
+  await openShareModalFromCanvas(canvas, 'Share Your Brilliant Count Card', `${prof.username}_brilliant_count.png`, shareText);
+}
+
+async function generateAndOpenMoveCard(item) {
+  const W = 900, H = 1040;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#0d1410');
+  bg.addColorStop(1, '#14201a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Header
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '900 44px Inter, system-ui, sans-serif';
+  const moveStr = `${item.moveNumber}. ${item.playerColor === 'b' ? '...' : ''}${item.san} !!`;
+  ctx.fillText(moveStr, 56, 84);
+
+  ctx.fillStyle = '#9ba89d';
+  ctx.font = '600 22px Inter, system-ui, sans-serif';
+  ctx.fillText(`${(currentProfile?.username || $('username').value.trim())} vs ${item.opponent} (${item.oppRating}) · ${item.date}`, 56, 122);
+
+  // Eval pill top-right
+  roundRectPath(ctx, W - 210, 44, 154, 48, 12);
+  ctx.fillStyle = 'rgba(155,230,107,0.14)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(155,230,107,0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#9be66b';
+  ctx.font = '800 24px Inter, system-ui, sans-serif';
+  ctx.fillText(item.evalText, W - 133, 76);
+
+  // Render Classic SVG Board onto Canvas
+  const flip = item.playerColor === 'b';
+  const svgStr = renderBoardSvg(item.fenAfter, item.from, item.to, flip);
+  const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+  const svgUrl = URL.createObjectURL(svgBlob);
+  const boardImg = await loadImageSafe(svgUrl, 4000);
+  URL.revokeObjectURL(svgUrl);
+
+  const bx = 56, by = 152, bSize = 788;
+  ctx.save();
+  roundRectPath(ctx, bx, by, bSize, bSize, 16);
+  ctx.clip();
+  if (boardImg) ctx.drawImage(boardImg, bx, by, bSize, bSize);
+  ctx.restore();
+  roundRectPath(ctx, bx, by, bSize, bSize, 16);
+  ctx.strokeStyle = '#364d3b';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Bottom caption & watermark
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#d6e4da';
+  ctx.font = '600 20px Inter, system-ui, sans-serif';
+  const reasonText = item.reason.length > 68 ? item.reason.slice(0, 67) + '…' : item.reason;
+  ctx.fillText(reasonText, 56, 982);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#26c2a3';
+  ctx.font = '700 18px ui-monospace, SFMono-Regular, Consolas, monospace';
+  ctx.fillText(`!! ${getWatermarkText()}`, W - 56, 1016);
+
+  const shareText = `Check out my Brilliant move ${moveStr} vs ${item.opponent}! Found with Brilliant Counter: https://${getWatermarkText()}`;
+  await openShareModalFromCanvas(canvas, `Share Brilliant Move: ${moveStr}`, `brilliant_${item.san.replace(/[^a-z0-9]/gi, '')}.png`, shareText);
+}
+
+// Modal & Share Event Listeners
+$('shareCountTopBtn').addEventListener('click', generateAndOpenCountCard);
+$('shareCountBannerBtn').addEventListener('click', generateAndOpenCountCard);
+
+$('challengeFriendBtn').addEventListener('click', async () => {
+  if (!lastScanSummary) return;
+  const user = currentProfile?.username || lastScanSummary.username;
+  const url = `https://${getWatermarkText()}/?user=${encodeURIComponent(user)}`;
+  const msg = `I found ${lastScanSummary.brilliantsCount} Brilliant (!!) moves across ${lastScanSummary.gamesScanned} Chess.com games! Think you can beat my score? Check yours free: ${url}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Brilliant Counter Challenge', text: msg, url }); return; } catch (_) {}
+  }
+  await navigator.clipboard.writeText(msg);
+  $('challengeFriendBtn').textContent = 'Challenge Copied ✓';
+  setTimeout(() => { $('challengeFriendBtn').textContent = 'Challenge a Friend ↗'; }, 1600);
+});
+
+$('closeShareModalBtn').addEventListener('click', () => $('shareModal').classList.remove('open'));
+$('shareModal').addEventListener('click', (e) => {
+  if (e.target === $('shareModal')) $('shareModal').classList.remove('open');
+});
+
+$('downloadShareImgBtn').addEventListener('click', () => {
+  if (!activeShareBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(activeShareBlob);
+  a.download = activeShareFilename;
+  a.click();
+});
+
+$('nativeShareImgBtn').addEventListener('click', async () => {
+  if (!activeShareBlob) return;
+  const file = new File([activeShareBlob], activeShareFilename, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ title: 'Brilliant Counter', text: activeShareText, files: [file] });
+      return;
+    } catch (_) {}
+  }
+  // Fallback on desktop browsers without file Web Share: download + copy text
+  $('downloadShareImgBtn').click();
+  try { await navigator.clipboard.writeText(activeShareText); } catch (_) {}
+  $('nativeShareImgBtn').textContent = 'Saved + Caption Copied ✓';
+  setTimeout(() => { $('nativeShareImgBtn').textContent = 'Share Image ↗'; }, 1800);
 });
 
 initEngine().then(() => {
